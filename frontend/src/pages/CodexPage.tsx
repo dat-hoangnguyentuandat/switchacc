@@ -158,6 +158,7 @@ export function CodexPage({
   onReload,
   onToast,
 }: CodexPageProps) {
+  const en = language === 'en';
   const initialSubTab = (() => {
     const s = new URLSearchParams(window.location.search).get('sub');
     if (
@@ -563,7 +564,7 @@ export function CodexPage({
       <header className="account-page-header">
         <div className="page-top-strip">
           <div className="page-top-strip-left">
-            <span className="page-top-strip-label">Quản lý tài khoản</span>
+            <span className="page-top-strip-label">{en ? 'Account Manager' : 'Quản lý tài khoản'}</span>
           </div>
           <div className="page-top-strip-right">
             <div className="ag-installed-version-badge">
@@ -592,7 +593,7 @@ export function CodexPage({
               <span className="tab-icon">
                 <CodexIcon size={15} />
               </span>
-              <span>Tổng quan tài khoản</span>
+              <span>{en ? 'Account Overview' : 'Tổng quan tài khoản'}</span>
             </button>
             <button
               type="button"
@@ -600,7 +601,7 @@ export function CodexPage({
               onClick={() => setSubTab('providers')}
             >
               <Server className="tab-icon" size={14} />
-              <span>Nhà cung cấp mô hình</span>
+              <span>{en ? 'Model Providers' : 'Nhà cung cấp mô hình'}</span>
             </button>
             <button
               type="button"
@@ -608,7 +609,7 @@ export function CodexPage({
               onClick={() => setSubTab('wakeup')}
             >
               <AlarmClock className="tab-icon" size={14} />
-              <span>Nhiệm vụ đánh thức</span>
+              <span>{en ? 'Wakeup Tasks' : 'Nhiệm vụ đánh thức'}</span>
             </button>
             <button
               type="button"
@@ -616,7 +617,7 @@ export function CodexPage({
               onClick={() => setSubTab('instances')}
             >
               <Layers className="tab-icon" size={14} />
-              <span>Nhiều phiên bản</span>
+              <span>{en ? 'Instances' : 'Nhiều phiên bản'}</span>
             </button>
             <button
               type="button"
@@ -624,7 +625,7 @@ export function CodexPage({
               onClick={() => setSubTab('sessions')}
             >
               <FolderOpen className="tab-icon" size={14} />
-              <span>Quản lý phiên</span>
+              <span>{en ? 'Sessions' : 'Quản lý phiên'}</span>
             </button>
             <button
               type="button"
@@ -632,7 +633,7 @@ export function CodexPage({
               onClick={() => setSubTab('quota-history')}
             >
               <BarChart3 className="tab-icon" size={14} />
-              <span>Lịch sử hạn mức</span>
+              <span>{en ? 'Quota History' : 'Lịch sử hạn mức'}</span>
             </button>
           </div>
         </div>
@@ -667,7 +668,7 @@ export function CodexPage({
 
       {subTab === 'overview' && (
       <>
-      <TokenSummaryStrip platform="codex" onOpenDetail={() => setSubTab('usage')} />
+      <TokenSummaryStrip platform="codex" onOpenDetail={() => setSubTab('usage')} language={language} />
 
       {/* Cockpit 1:1 Toolbar */}
       <div className="toolbar account-overview-toolbar">
@@ -676,7 +677,7 @@ export function CodexPage({
             <Search size={16} className="search-icon" />
             <input
               type="text"
-              placeholder="Tìm kiếm tài khoản Codex..."
+              placeholder={en ? 'Search Codex accounts...' : 'Tìm kiếm tài khoản Codex...'}
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
@@ -712,8 +713,8 @@ export function CodexPage({
           <MultiSelectFilterDropdown
             options={planOptions}
             selectedValues={filterPlans}
-            allLabel={`Tất cả (${accounts.length})`}
-            filterLabel="Lọc"
+            allLabel={en ? `All (${accounts.length})` : `Tất cả (${accounts.length})`}
+            filterLabel={en ? 'Filter' : 'Lọc'}
             onToggleValue={(v) =>
               setFilterPlans((prev) => (prev.includes(v) ? prev.filter((x) => x !== v) : [...prev, v]))
             }
@@ -729,21 +730,22 @@ export function CodexPage({
             }
             onClear={() => setSelectedTags([])}
             onToggleGroupByTag={setGroupByTag}
+            language={language}
           />
 
           <select
             className="switchacc-toolbar-select"
             value={sortBy}
             onChange={(e) => setSortBy(e.target.value as any)}
-            title="Sắp xếp tài khoản"
+            title={en ? 'Sort accounts' : 'Sắp xếp tài khoản'}
           >
-            <option value="overall">Theo tổng hạn mức</option>
-            <option value="5h">Theo hạn mức 5h</option>
-            <option value="weekly">Theo hạn mức Tuần</option>
-            <option value="5h_reset">Theo thời gian đặt lại 5h</option>
-            <option value="weekly_reset">Theo thời gian đặt lại Tuần</option>
-            <option value="switched">Theo lần chuyển gần nhất</option>
-            <option value="email">Theo Email</option>
+            <option value="overall">{en ? 'By Total Quota' : 'Theo tổng hạn mức'}</option>
+            <option value="5h">{en ? 'By 5h Quota' : 'Theo hạn mức 5h'}</option>
+            <option value="weekly">{en ? 'By Weekly Quota' : 'Theo hạn mức Tuần'}</option>
+            <option value="5h_reset">{en ? 'By 5h Reset' : 'Theo thời gian đặt lại 5h'}</option>
+            <option value="weekly_reset">{en ? 'By Weekly Reset' : 'Theo thời gian đặt lại Tuần'}</option>
+            <option value="switched">{en ? 'By Last Switched' : 'Theo lần chuyển gần nhất'}</option>
+            <option value="email">{en ? 'By Email' : 'Theo Email'}</option>
           </select>
 
           <button
@@ -764,7 +766,7 @@ export function CodexPage({
             title="Tự động chuyển tài khoản Codex khi cạn hạn mức"
           >
             <span className={`switchacc-dot${autoSwitch ? ' green' : ''}`} />
-            <span>Auto-Switch: {autoSwitch ? 'Bật' : 'Tắt'}</span>
+            <span>Auto-Switch: {autoSwitch ? (en ? 'On' : 'Bật') : (en ? 'Off' : 'Tắt')}</span>
           </button>
 
           <button
@@ -828,10 +830,10 @@ export function CodexPage({
       <div className="switchacc-select-bar">
         <label className="switchacc-select-all">
           <input type="checkbox" checked={allSelected} onChange={toggleSelectAll} />
-          <span>Chọn tất cả</span>
+          <span>{en ? 'Select All' : 'Chọn tất cả'}</span>
         </label>
 
-        <span className="switchacc-count-pill">Tất cả {filtered.length}</span>
+        <span className="switchacc-count-pill">{en ? `All ${filtered.length}` : `Tất cả ${filtered.length}`}</span>
 
         <div className="switchacc-batch-actions">
           {selected.size > 0 && (
@@ -864,7 +866,7 @@ export function CodexPage({
             title="Mở thùng rác tài khoản Codex đã xóa"
           >
             <Trash2 size={13} />
-            <span>Thùng rác{recycleCount > 0 ? ` (${recycleCount})` : ''}</span>
+            <span>{en ? 'Trash' : 'Thùng rác'}{recycleCount > 0 ? ` (${recycleCount})` : ''}</span>
           </button>
         </div>
       </div>
@@ -876,22 +878,23 @@ export function CodexPage({
         >
           {/* Common Port / API Service Card for Codex */}
           <ProviderGatewayCard
-            title="Dịch vụ API"
-            badgeText="Cổng chung"
+            title={en ? 'API Service' : 'Dịch vụ API'}
+            badgeText={en ? 'Gateway' : 'Cổng chung'}
             running={accounts.length > 0 || desktopOnline || cliOnline}
-            runningLabel={accounts.length > 0 ? 'Đang chạy' : 'Sẵn sàng'}
+            runningLabel={accounts.length > 0 ? (en ? 'Running' : 'Đang chạy') : (en ? 'Ready' : 'Sẵn sàng')}
             endpoint={localEndpoint ? `${localEndpoint}/api/codex` : 'http://127.0.0.1'}
-            endpointScope="Cục bộ"
-            keyLabel="Phiên đang dùng"
+            endpointScope={en ? 'Local' : 'Cục bộ'}
+            keyLabel={en ? 'Active Session' : 'Phiên đang dùng'}
             keyValue={gwStats.activeEmail}
-            subLabel="Đồng bộ Auth"
+            subLabel={en ? 'Auth Sync' : 'Đồng bộ Auth'}
             subValue="~/.codex/auth.json"
             poolSummaryLeft={gwStats.left}
             poolSummaryRight={gwStats.right}
             okCount={gwStats.okCount}
             errCount={gwStats.errCount}
-            scopeNote="Phạm vi truy cập: Chỉ cục bộ"
+            scopeNote={en ? 'Access Scope: Local Only' : 'Phạm vi truy cập: Chỉ cục bộ'}
             autoSwitch={autoSwitch}
+            language={language}
             onAddAccount={() => setCollectionOpen(true)}
             onOpenFolder={async () => {
               try {
@@ -936,8 +939,8 @@ export function CodexPage({
                   <span className="account-email" title={maskEmail(acc.email, maskEmails)}>
                     {maskEmail(acc.email, maskEmails)}
                   </span>
-                  {acc.isCurrent && <span className="current-tag">Hiện tại</span>}
-                  {acc.disabled && <span className="status-pill disabled">Đã tắt</span>}
+                  {acc.isCurrent && <span className="current-tag">{en ? 'Active' : 'Hiện tại'}</span>}
+                  {acc.disabled && <span className="status-pill disabled">{en ? 'Disabled' : 'Đã tắt'}</span>}
                   <span className={`tier-badge ${planBadgeClass(acc.plan)}`}>
                     {(acc.plan || 'FREE').toUpperCase()}
                   </span>
@@ -945,7 +948,7 @@ export function CodexPage({
 
                 <div className="account-sub-line antigravity-account-meta-inline" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 6 }}>
                   <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-                    Team Name: Tài khoản cá nhân
+                    {en ? 'Team Name: Personal Account' : 'Team Name: Tài khoản cá nhân'}
                   </span>
                   <div style={{ display: 'inline-flex', gap: 5, alignItems: 'center' }}>
                     <button
@@ -954,7 +957,7 @@ export function CodexPage({
                       onClick={() => setNoteModalAcc(acc)}
                     >
                       <FileText size={11} />
-                      <span>{acc.note ? 'Ghi chú' : 'Thêm'}</span>
+                      <span>{acc.note ? (en ? 'Note' : 'Ghi chú') : (en ? 'Add' : 'Thêm')}</span>
                     </button>
                     <button
                       type="button"
@@ -962,7 +965,7 @@ export function CodexPage({
                       onClick={() => setAddOpen(true)}
                     >
                       <ShieldCheck size={11} />
-                      <span>Ủy nhiệm</span>
+                      <span>{en ? 'Auth' : 'Ủy nhiệm'}</span>
                     </button>
                   </div>
                 </div>
@@ -970,7 +973,7 @@ export function CodexPage({
                 <div className="account-sub-line antigravity-account-meta-inline">
                   <span className="account-last-used">
                     <Clock size={12} />
-                    <span>Lần làm mới: {acc.lastUpdated || 'Chưa đồng bộ'}</span>
+                    <span>{en ? 'Updated:' : 'Lần làm mới:'} {acc.lastUpdated || (en ? 'Not synced' : 'Chưa đồng bộ')}</span>
                   </span>
                 </div>
 
@@ -1000,7 +1003,7 @@ export function CodexPage({
                   <div className="ag-quota-grid">
                     <div className="ag-quota-family" style={{ gridTemplateColumns: '1fr 1fr' }}>
                       <CodexQuotaCell label="5h" bucket={acc.quota5h} />
-                      <CodexQuotaCell label="Tuần" bucket={acc.quotaWeekly} />
+                      <CodexQuotaCell label={en ? 'Weekly' : 'Tuần'} bucket={acc.quotaWeekly} />
                     </div>
                   </div>
                 </div>
@@ -1103,6 +1106,7 @@ export function CodexPage({
         onNextPage={() =>
           setCurrentPage((p) => Math.min(Math.max(1, Math.ceil(filtered.length / pageSize)), p + 1))
         }
+        language={language}
       />
       </>
       )}

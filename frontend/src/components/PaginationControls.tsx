@@ -8,6 +8,7 @@ interface PaginationControlsProps {
   onPageSizeChange: (size: number) => void;
   onPreviousPage: () => void;
   onNextPage: () => void;
+  language?: string;
 }
 
 const PAGE_SIZES = [10, 20, 50, 100];
@@ -20,14 +21,16 @@ export function PaginationControls({
   onPageSizeChange,
   onPreviousPage,
   onNextPage,
+  language = 'vi',
 }: PaginationControlsProps) {
+  const en = language === 'en';
   const start = totalItems === 0 ? 0 : (currentPage - 1) * pageSize + 1;
   const end = Math.min(totalItems, currentPage * pageSize);
 
   return (
     <div className="pagination-container switchacc-pagination">
       <div className="pagination-info">
-        Hiển thị {start} - {end} trong tổng số {totalItems} bản ghi
+        {en ? `Showing ${start} - ${end} of ${totalItems} items` : `Hiển thị ${start} - ${end} trong tổng số ${totalItems} bản ghi`}
       </div>
 
       <div className="pagination-controls">
@@ -36,11 +39,11 @@ export function PaginationControls({
           <select
             value={pageSize}
             onChange={(e) => onPageSizeChange(Number(e.target.value))}
-            aria-label="Số bản ghi mỗi trang"
+            aria-label={en ? 'Items per page' : 'Số bản ghi mỗi trang'}
           >
             {PAGE_SIZES.map((sz) => (
               <option key={sz} value={sz}>
-                {sz} bản ghi/trang
+                {en ? `${sz} / page` : `${sz} bản ghi/trang`}
               </option>
             ))}
           </select>
@@ -53,10 +56,10 @@ export function PaginationControls({
             onClick={onPreviousPage}
             disabled={currentPage <= 1}
           >
-            Trang trước
+            {en ? 'Prev' : 'Trang trước'}
           </button>
           <span className="pagination-page">
-            Trang {currentPage} / {Math.max(1, totalPages)}
+            {en ? `Page ${currentPage} / ${Math.max(1, totalPages)}` : `Trang ${currentPage} / ${Math.max(1, totalPages)}`}
           </span>
           <button
             type="button"
@@ -64,7 +67,7 @@ export function PaginationControls({
             onClick={onNextPage}
             disabled={currentPage >= totalPages}
           >
-            Trang sau
+            {en ? 'Next' : 'Trang sau'}
           </button>
         </div>
       </div>

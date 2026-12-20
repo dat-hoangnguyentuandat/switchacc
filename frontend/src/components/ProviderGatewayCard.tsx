@@ -42,6 +42,7 @@ interface ProviderGatewayCardProps {
   onLaunchApp: () => void;
   onToggleAutoSwitch: () => void;
   onToast: (msg: string) => void;
+  language?: string;
 }
 
 export function ProviderGatewayCard({
@@ -70,7 +71,9 @@ export function ProviderGatewayCard({
   onLaunchApp,
   onToggleAutoSwitch,
   onToast,
+  language = 'vi',
 }: ProviderGatewayCardProps) {
+  const en = language === 'en';
   const [showKey, setShowKey] = useState(false);
   const [copiedField, setCopiedField] = useState<'ep' | 'key' | null>(null);
   const [spinning, setSpinning] = useState(false);
@@ -101,7 +104,7 @@ export function ProviderGatewayCard({
           <GitFork size={12} />
           <span>{badgeText}</span>
         </span>
-        <span className="current-tag">Hiện tại</span>
+        <span className="current-tag">{en ? 'Active' : 'Hiện tại'}</span>
         <span className={`switchacc-gw-status${running ? ' is-running' : ''}`}>
           <Radio size={11} />
           <span>{runningLabel}</span>
@@ -157,7 +160,7 @@ export function ProviderGatewayCard({
             title="Đồng bộ / Liên kết phiên cục bộ"
           >
             <Link2 size={12} />
-            <span>Liên kết</span>
+            <span>{en ? 'Link' : 'Liên kết'}</span>
           </button>
         </div>
       </div>
@@ -168,16 +171,18 @@ export function ProviderGatewayCard({
       </div>
 
       <div className="switchacc-gw-health-row">
-        <span className="switchacc-gw-health-label">Trạng thái tài khoản</span>
+        <span className="switchacc-gw-health-label">{en ? 'Account Status' : 'Trạng thái tài khoản'}</span>
         <span className={`switchacc-gw-health-val${errCount > 0 ? ' has-warn' : ''}`}>
-          {errCount > 0 ? `${okCount} OK / ${errCount} cảnh báo` : `Tất cả OK ${okCount}`}
+          {errCount > 0
+            ? (en ? `${okCount} OK / ${errCount} warning` : `${okCount} OK / ${errCount} cảnh báo`)
+            : (en ? `All OK ${okCount}` : `Tất cả OK ${okCount}`)}
         </span>
       </div>
 
       <div className="switchacc-gw-scope-footer">
         <span className="switchacc-gw-scope-note">{scopeNote}</span>
         <span className={`switchacc-gw-mode-tag${autoSwitch ? ' on' : ''}`}>
-          {autoSwitch ? 'Auto-Switch' : 'Chuẩn'}
+          {autoSwitch ? 'Auto-Switch' : (en ? 'Standard' : 'Chuẩn')}
         </span>
       </div>
 

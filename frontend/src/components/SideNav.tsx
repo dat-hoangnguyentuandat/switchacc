@@ -17,9 +17,11 @@ interface SideNavProps {
   onOpenLogs: () => void;
   collapsed: boolean;
   onToggleCollapsed: () => void;
+  language?: string;
 }
 
-export function SideNav({ page, setPage, onOpenLogs, collapsed, onToggleCollapsed }: SideNavProps) {
+export function SideNav({ page, setPage, onOpenLogs, collapsed, onToggleCollapsed, language = 'vi' }: SideNavProps) {
+  const en = language === 'en';
   return (
     <>
       <nav
@@ -30,11 +32,11 @@ export function SideNav({ page, setPage, onOpenLogs, collapsed, onToggleCollapse
             type="button"
             className={`nav-item${page === 'dashboard' ? ' active' : ''}`}
             onClick={() => setPage('dashboard')}
-            title="Bảng điều khiển"
+            title={en ? 'Dashboard' : 'Bảng điều khiển'}
           >
             <GaugeCircle size={18} />
             <span className="nav-item-text" aria-hidden={collapsed || undefined}>
-              Bảng điều khiển
+              {en ? 'Dashboard' : 'Bảng điều khiển'}
             </span>
           </button>
 
@@ -80,11 +82,11 @@ export function SideNav({ page, setPage, onOpenLogs, collapsed, onToggleCollapse
             type="button"
             className="nav-item"
             onClick={onOpenLogs}
-            title="Nhật ký"
+            title={en ? 'Logs' : 'Nhật ký'}
           >
             <FileText size={16} />
             <span className="nav-item-text" aria-hidden={collapsed || undefined}>
-              Nhật ký
+              {en ? 'Logs' : 'Nhật ký'}
             </span>
           </button>
 
@@ -92,11 +94,11 @@ export function SideNav({ page, setPage, onOpenLogs, collapsed, onToggleCollapse
             type="button"
             className={`nav-item${page === 'settings' ? ' active' : ''}`}
             onClick={() => setPage('settings')}
-            title="Cài đặt"
+            title={en ? 'Settings' : 'Cài đặt'}
           >
             <Settings size={16} />
             <span className="nav-item-text" aria-hidden={collapsed || undefined}>
-              Cài đặt
+              {en ? 'Settings' : 'Cài đặt'}
             </span>
           </button>
         </div>
@@ -106,7 +108,7 @@ export function SideNav({ page, setPage, onOpenLogs, collapsed, onToggleCollapse
         type="button"
         className={`side-nav-classic-handle${collapsed ? ' side-nav-classic-handle-collapsed' : ''}`}
         onClick={onToggleCollapsed}
-        title={collapsed ? 'Mở rộng thanh điều hướng' : 'Thu gọn thanh điều hướng'}
+        title={collapsed ? (en ? 'Expand navigation' : 'Mở rộng thanh điều hướng') : (en ? 'Collapse navigation' : 'Thu gọn thanh điều hướng')}
         style={{ top: 56 }}
       >
         {collapsed ? <PanelLeftOpen size={14} /> : <PanelLeftClose size={14} />}

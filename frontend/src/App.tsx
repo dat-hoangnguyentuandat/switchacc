@@ -140,6 +140,7 @@ export function App() {
         onOpenLogs={() => setLogsOpen(true)}
         collapsed={collapsed}
         onToggleCollapsed={() => setCollapsed((c) => !c)}
+        language={state.preferences.language}
       />
 
       <div className="main-wrapper">

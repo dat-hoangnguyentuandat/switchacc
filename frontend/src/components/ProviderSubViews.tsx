@@ -57,10 +57,13 @@ export function formatCacheRate(rate: number): string {
 export function TokenSummaryStrip({
   platform,
   onOpenDetail,
+  language = 'vi',
 }: {
   platform: 'antigravity' | 'codex';
   onOpenDetail: () => void;
+  language?: string;
 }) {
+  const en = language === 'en';
   const [range, setRange] = useState<UsageRangePreset>('30d');
   const [data, setData] = useState<TokenUsageSummaryDTO | null>(null);
   const [loading, setLoading] = useState(false);
@@ -88,16 +91,16 @@ export function TokenSummaryStrip({
       <div className="switchacc-usage-strip-left">
         <span className="switchacc-usage-strip-title">
           <BarChart3 size={14} />
-          <span>Token cục bộ</span>
+          <span>{en ? 'Local Tokens' : 'Token cục bộ'}</span>
         </span>
         <div className="switchacc-range-pills">
           {(
             [
-              ['today', 'Hôm nay'],
-              ['7d', '7 ngày qua'],
-              ['30d', '30 ngày qua'],
-              ['month', 'Tháng này'],
-              ['all', 'Tất cả'],
+              ['today', en ? 'Today' : 'Hôm nay'],
+              ['7d', en ? 'Last 7d' : '7 ngày qua'],
+              ['30d', en ? 'Last 30d' : '30 ngày qua'],
+              ['month', en ? 'This Month' : 'Tháng này'],
+              ['all', en ? 'All' : 'Tất cả'],
             ] as const
           ).map(([k, lbl]) => (
             <button
@@ -114,33 +117,33 @@ export function TokenSummaryStrip({
 
       <div className="switchacc-usage-metrics">
         <div className="switchacc-metric">
-          <span>Đầu vào</span>
+          <span>{en ? 'Input' : 'Đầu vào'}</span>
           <strong>{data ? formatTokensShort(data.inputTokens) : '-'}</strong>
         </div>
         <div className="switchacc-metric">
-          <span>Suy luận</span>
+          <span>{en ? 'Reasoning' : 'Suy luận'}</span>
           <strong>{data ? formatTokensShort(data.reasoningTokens) : '-'}</strong>
         </div>
         <div className="switchacc-metric">
-          <span>Đầu ra</span>
+          <span>{en ? 'Output' : 'Đầu ra'}</span>
           <strong>{data ? formatTokensShort(data.outputTokens) : '-'}</strong>
         </div>
         <div className="switchacc-metric">
-          <span>Bộ đệm</span>
+          <span>{en ? 'Cache' : 'Bộ đệm'}</span>
           <strong>{data ? formatTokensShort(data.cacheTotal) : '-'}</strong>
         </div>
         <div className="switchacc-metric">
-          <span>Tỷ lệ trúng bộ nhớ đệm</span>
-          <strong>{data ? formatCacheRate(data.cacheHitRate) : '-'}</strong>
+          <span>{en ? 'Cache Hit' : 'Tỷ lệ trúng bộ nhớ đệm'}</span>
+          <strong>{data ? (en ? `${(data.cacheHitRate || 0).toFixed(1)}%` : formatCacheRate(data.cacheHitRate)) : '-'}</strong>
         </div>
         <div className="switchacc-metric">
-          <span>Tổng cộng</span>
+          <span>{en ? 'Total' : 'Tổng cộng'}</span>
           <strong style={{ color: 'var(--text-info)' }}>
             {data ? formatTokensShort(data.totalTokens) : '-'}
           </strong>
         </div>
         <div className="switchacc-metric">
-          <span>Lượt</span>
+          <span>{en ? 'Turns' : 'Lượt'}</span>
           <strong>{data ? data.turns.toLocaleString('en-US') : '-'}</strong>
         </div>
       </div>
@@ -151,13 +154,13 @@ export function TokenSummaryStrip({
           className="btn btn-secondary icon-only"
           onClick={() => void load(range)}
           disabled={loading}
-          title="Quét lại token cục bộ"
+          title={en ? 'Rescan local tokens' : 'Quét lại token cục bộ'}
         >
           <RefreshCw size={14} className={loading ? 'loading-spinner' : ''} />
         </button>
         <button type="button" className="btn btn-secondary btn-sm" onClick={onOpenDetail}>
           <BarChart3 size={13} />
-          <span>Chi tiết</span>
+          <span>{en ? 'Details' : 'Chi tiết'}</span>
         </button>
       </div>
     </div>

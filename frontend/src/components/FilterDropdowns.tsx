@@ -95,6 +95,7 @@ export function TagFilterDropdown({
   onToggleTag,
   onClear,
   onToggleGroupByTag,
+  language = 'vi',
 }: {
   availableTags: string[];
   selectedTags: string[];
@@ -102,7 +103,9 @@ export function TagFilterDropdown({
   onToggleTag: (tag: string) => void;
   onClear: () => void;
   onToggleGroupByTag: (enabled: boolean) => void;
+  language?: string;
 }) {
+  const en = language === 'en';
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
 
@@ -130,7 +133,7 @@ export function TagFilterDropdown({
         onClick={() => setOpen((o) => !o)}
       >
         <Tag size={13} />
-        <span>{count > 0 ? `Thẻ (${count})` : 'Lọc thẻ'}</span>
+        <span>{count > 0 ? (en ? `Tags (${count})` : `Thẻ (${count})`) : (en ? 'Tags' : 'Lọc thẻ')}</span>
       </button>
 
       {open && (
