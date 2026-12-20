@@ -35,7 +35,7 @@ cd ..
 # 2. Build single-binary switchacc.exe
 $ldflags = @(
   "-H windowsgui -s -w"
-  "-X 'switchacc/internal/core/version.Version=1.5.26'"
+  "-X 'switchacc/internal/core/version.Version=1.5.27'"
   "-X 'switchacc/internal/core/version.GitCommit=$(git rev-parse --short HEAD)'"
   "-X 'switchacc/internal/engines/antigravity/connector.DefaultOAuthClientSecret=$env:SWITCHACC_OAUTH_CLIENT_SECRET'"
   "-X 'switchacc/internal/engines/antigravity/connector.DefaultUnifiedOAuthClientSecret=$env:SWITCHACC_UNIFIED_OAUTH_CLIENT_SECRET'"
