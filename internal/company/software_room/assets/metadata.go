@@ -1,0 +1,72 @@
+// Reconstructed from ceo-kit.exe (.text 0x1401c9c00..0x1401c9d00, embed.FS at 0x1404ab2a8)
+// Source build: switchacc v1.5.25 (commit 358335d22ffa1fc1fca4a3630fb08526827f94f4, go1.27.4)
+
+package assets
+
+import "embed"
+
+//go:embed ceo coder engineer planner qa release supervisor system-architect
+var FS embed.FS
+
+// Descriptions maps embedded asset paths to their short catalog descriptions.
+var Descriptions = map[string]string{
+	"ceo/SKILL.md":                            "Load CEO operating instructions",
+	"system-architect/SKILL.md":               "Load architecture instructions",
+	"engineer/SKILL.md":                       "Load execution engineering, Touch-Map, and blocker resolution instructions",
+	"coder/SKILL.md":                          "Load implementation instructions",
+	"qa/SKILL.md":                             "Load verification instructions",
+	"supervisor/SKILL.md":                     "Load independent review instructions",
+	"planner/SKILL.md":                        "Load planning and ledger instructions",
+	"release/SKILL.md":                        "Load release core rules and 3-branch router (app-desktop, web-vps, web-pc-docker)",
+	"ceo/references/authority-and-command.md": "Read authority and command rules",
+	"ceo/references/how-to-spawn-lane-in-antigravity.md":                        "Read lane spawning instructions for Antigravity",
+	"ceo/references/how-to-spawn-lane-in-codex.md":                              "Read lane spawning instructions for Codex",
+	"ceo/references/how-to-handle-fast-block-fast-reject.md":                    "Read fast-block and fast-reject handling rules",
+	"ceo/references/lane-and-skill-coordination.md":                             "Read lane and skill coordination rules",
+	"ceo/references/recovery-and-documentation.md":                              "Read recovery and documentation rules",
+	"ceo/references/standby-rules.md":                                           "Read standby rules",
+	"ceo/references/timer-rules.md":                                             "Read timer rules",
+	"ceo/references/subagent-reporting-and-handoff.md":                          "Read subagent reporting and handoff rules",
+	"ceo/references/Template-Prompt-for-Opening-a-Session.md":                   "Read the session opening prompt template",
+	"ceo/references/user-intervention.md":                                       "Read user intervention rules",
+	"system-architect/references/mode-0-interactive-architecture-discussion.md": "Read interactive architecture discussion and alignment rules",
+	"system-architect/references/mode-1a-spec-authoring-and-architecture.md":    "Read Mode 1A specification authoring and architecture rules",
+	"system-architect/references/mode-1b-specification-report.md":               "Read Mode 1B specification report authoring rules",
+	"system-architect/references/mode-2-execution-planning-and-jobs.md":         "Read Mode 2 execution planning rules (using Planner skill and templates)",
+	"system-architect/references/architect-review-coordination.md":              "Read architect review coordination rules",
+	"system-architect/references/reporting-and-artifact-lifecycle.md":           "Read architecture reporting and artifact lifecycle rules",
+	"qa/references/backend-qa-protocol.md":                                      "Read the backend QA protocol",
+	"qa/references/e2e-data-flow.md":                                            "Read end-to-end data flow verification rules",
+	"qa/references/evidence-and-blockers.md":                                    "Read QA evidence and blocker rules",
+	"qa/references/frontend-automation-and-control-sweep.md":                    "Read frontend automation and control sweep rules",
+	"qa/references/frontend-coverage-model.md":                                  "Read the frontend coverage model",
+	"qa/references/frontend-i18n-and-locale.md":                                 "Read frontend locale and internationalization rules",
+	"qa/references/frontend-runtime-and-build-rules.md":                         "Read frontend runtime and build rules",
+	"qa/references/reporting.md":                                                "Read QA reporting rules",
+	"qa/references/source-of-truth-rules.md":                                    "Read QA source of truth rules",
+	"supervisor/references/claim-and-authority.md":                              "Read claim and authority review rules",
+	"supervisor/references/evidence-and-source-inspection.md":                   "Read evidence and source inspection rules",
+	"supervisor/references/invariant-and-resubmission.md":                       "Read invariant and resubmission rules",
+	"supervisor/references/reporting.md":                                        "Read supervisor reporting rules",
+	"planner/templates/plan.template.md":                                        "Read the strategic plan template",
+	"planner/templates/actual-status.template.md":                               "Read the actual status ledger template",
+	"planner/templates/benchmark.template.md":                                   "Read the benchmark ledger template",
+	"planner/templates/evidence.template.md":                                    "Read the evidence ledger template",
+	"release/references/app-desktop/workflow.md":                                "Read App/Desktop 6-step release workflow (<os>-<arch>, 2-phase -StageOnly)",
+	"release/references/app-desktop/bump-version.md":                            "Read App/Desktop bump_version.ps1 sample script and version sync rules",
+	"release/references/app-desktop/build-windows.md":                           "Read App/Desktop build_windows.ps1 sample script and Windows MSI packaging rules",
+	"release/references/app-desktop/build-mac.md":                               "Read App/Desktop build_MAC.ps1 sample script and macOS packaging rules",
+	"release/references/app-desktop/build-linux.md":                             "Read App/Desktop build_linux.ps1 sample script and Linux packaging rules",
+	"release/references/app-desktop/push-clean-github.md":                       "Read App/Desktop push_clean_github.ps1 sample script and clean push rules",
+	"release/references/app-desktop/publish-release-github.md":                  "Read App/Desktop publish_release_github.ps1 sample script and GitHub Release rules",
+	"release/references/web-vps/workflow.md":                                    "Read Web-to-VPS release workflow (GitHub Private tags, Docker, Cloudflare)",
+	"release/references/web-vps/bump-version.md":                                "Read Web-to-VPS bump_version.ps1 sample script (0..99, Base-100, remote Git tag guard)",
+	"release/references/web-vps/build-docker-vps.md":                            "Read Web-to-VPS build_docker_vps.ps1 sample script (--platform, .docker.tar.gz, SHA-256)",
+	"release/references/web-vps/deploy-vps.md":                                  "Read Web-to-VPS deploy_vps.ps1 sample script (SCP/SSH, sha256sum, backup, healthcheck, rollback)",
+	"release/references/web-vps/cloudflare-compose-vps.md":                      "Read Web-to-VPS docker-compose.prod.yml, cloudflared Tunnel / Proxy+Firewall, .env & .dockerignore guide",
+	"release/references/web-pc-docker/workflow.md":                              "Read Web-to-PC-Docker release workflow (GitHub Private tags, local Docker host, Cloudflare)",
+	"release/references/web-pc-docker/bump-version.md":                          "Read Web-to-PC-Docker bump_version.ps1 sample script (0..99, Base-100, remote Git tag guard)",
+	"release/references/web-pc-docker/build-docker-pc.md":                       "Read Web-to-PC-Docker build_docker_pc.ps1 sample script (clean local image build & smoke test)",
+	"release/references/web-pc-docker/deploy-pc-docker.md":                      "Read Web-to-PC-Docker deploy_pc_docker.ps1 sample script (isolated runtime dir, .env.release, healthcheck, rollback)",
+	"release/references/web-pc-docker/cloudflare-compose-pc.md":                 "Read Web-to-PC-Docker docker-compose.prod.yml, cloudflared Tunnel, restart policy, .env & .dockerignore guide",
+}
