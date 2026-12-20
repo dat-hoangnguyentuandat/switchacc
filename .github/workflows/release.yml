@@ -1,0 +1,96 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v1.5.25)"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  release-windows:
+    name: Build & Publish Windows Release
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: "frontend/package-lock.json"
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: "go.mod"
+          cache-dependency-path: "go.sum"
+
+      - name: Resolve version
+        id: ver
+        shell: pwsh
+        run: |
+          if ("${{ github.event_name }}" -eq "workflow_dispatch") {
+            $tag = "${{ inputs.tag }}".Trim()
+          } else {
+            $tag = "${{ github.ref_name }}".Trim()
+          }
+          if (-not $tag.StartsWith("v")) { $tag = "v$tag" }
+          $version = $tag.TrimStart("v")
+          $commit = (git rev-parse --short HEAD).Trim()
+          "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "commit=$commit" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+
+      - name: Build frontend
+        working-directory: frontend
+        shell: pwsh
+        run: |
+          npm ci
+          npm run build
+
+      - name: Run Go tests
+        shell: pwsh
+        run: go test ./...
+
+      - name: Build switchacc-windows-amd64.exe
+        shell: pwsh
+        env:
+          AG_OAUTH_CLIENT_SECRET: ${{ secrets.AG_OAUTH_CLIENT_SECRET }}
+          AG_UNIFIED_OAUTH_CLIENT_SECRET: ${{ secrets.AG_UNIFIED_OAUTH_CLIENT_SECRET }}
+        run: |
+          $version = "${{ steps.ver.outputs.version }}"
+          $commit  = "${{ steps.ver.outputs.commit }}"
+          $ldflags = @(
+            "-H windowsgui -s -w"
+            "-X 'switchacc/internal/core/version.Version=$version'"
+            "-X 'switchacc/internal/core/version.GitCommit=$commit'"
+            "-X 'switchacc/internal/engines/antigravity/connector.DefaultOAuthClientSecret=$env:AG_OAUTH_CLIENT_SECRET'"
+            "-X 'switchacc/internal/engines/antigravity/connector.DefaultUnifiedOAuthClientSecret=$env:AG_UNIFIED_OAUTH_CLIENT_SECRET'"
+          ) -join " "
+          $env:GOOS = "windows"
+          $env:GOARCH = "amd64"
+          go build -ldflags $ldflags -o switchacc-windows-amd64.exe ./cmd/switcher
+
+          $hash = (Get-FileHash -Algorithm SHA256 switchacc-windows-amd64.exe).Hash.ToLower()
+          "$hash  switchacc-windows-amd64.exe" | Set-Content -Path checksums.txt -Encoding ascii
+
+      - name: Publish directly to GitHub Release (no workflow artifacts stored)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.ver.outputs.tag }}
+          name: switchacc ${{ steps.ver.outputs.tag }}
+          generate_release_notes: true
+          make_latest: true
+          files: |
+            switchacc-windows-amd64.exe
+            checksums.txt
