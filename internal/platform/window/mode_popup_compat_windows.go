@@ -154,8 +154,7 @@ func (s *popupCompatStrategy) HandleMessage(hwnd uintptr, msg uint32, wParam, lP
 		if procIsZoomed.Find() == nil {
 			if z, _, _ := procIsZoomed.Call(hwnd); z != 0 {
 				if work, ok := effectiveMaximizedWorkRect(hwnd); ok {
-					params := (*ncCalcSizeParams)(unsafe.Pointer(lParam))
-					params.Rgrc[0] = work
+					setClientRect(lParam, work)
 				}
 			}
 		}

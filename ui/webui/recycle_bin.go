@@ -2,6 +2,7 @@ package webui
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -9,9 +10,12 @@ import (
 	"sync"
 	"time"
 
+	"github.com/google/uuid"
+
 	"switchacc/internal/core/storage"
 	agmodel "switchacc/internal/engines/antigravity/model"
 	cxmodel "switchacc/internal/engines/codex/model"
+	"switchacc/internal/platform/credentialio"
 )
 
 type RecycledAccount struct {
@@ -29,11 +33,11 @@ type WakeupConfig struct {
 }
 
 type extraStore struct {
-	mu          sync.RWMutex
-	binPath     string
-	wakeupPath  string
-	bin         []RecycledAccount
-	wakeup      map[string]WakeupConfig
+	mu         sync.RWMutex
+	binPath    string
+	wakeupPath string
+	bin        []RecycledAccount
+	wakeup     map[string]WakeupConfig
 }
 
 func newExtraStore() *extraStore {
@@ -66,11 +70,17 @@ func (s *extraStore) load() {
 	}
 }
 
-func (s *extraStore) saveBinLocked() {
-	_ = os.MkdirAll(filepath.Dir(s.binPath), 0o755)
-	if raw, err := json.MarshalIndent(s.bin, "", "  "); err == nil {
-		_ = os.WriteFile(s.binPath, raw, 0o600)
+// Callers hold mu. Publish changes only after the atomic replacement succeeds.
+func (s *extraStore) commitBinLocked(next []RecycledAccount) error {
+	raw, err := json.MarshalIndent(next, "", "  ")
+	if err != nil {
+		return err
 	}
+	if err = credentialio.Write(s.binPath, raw); err != nil {
+		return err
+	}
+	s.bin = next
+	return nil
 }
 
 func (s *extraStore) saveWakeupLocked() {
@@ -80,25 +90,28 @@ func (s *extraStore) saveWakeupLocked() {
 	}
 }
 
-func (s *extraStore) Push(platform, email string, payload any) {
+// Persist a recoverable copy before deleting the original. Keep the previous
+// snapshot until deletion succeeds, including the oldest item in a full bin.
+func (s *extraStore) recycle(platform, email string, payload any, remove func() error) error {
 	raw, err := json.Marshal(payload)
 	if err != nil {
-		return
+		return err
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	rec := RecycledAccount{
-		ID:        platform + ":" + strings.ToLower(strings.TrimSpace(email)) + ":" + time.Now().Format("20060102150405"),
-		Platform:  platform,
-		Email:     email,
-		DeletedAt: time.Now().Local().Format("02/01/2006 15:04:05"),
-		Payload:   raw,
+	prev := s.bin
+	rec := RecycledAccount{ID: uuid.NewString(), Platform: platform, Email: email, DeletedAt: time.Now().Local().Format("02/01/2006 15:04:05"), Payload: raw}
+	next := append([]RecycledAccount{rec}, prev...)
+	if err = s.commitBinLocked(next); err != nil {
+		return err
 	}
-	s.bin = append([]RecycledAccount{rec}, s.bin...)
-	if len(s.bin) > 50 {
-		s.bin = s.bin[:50]
+	if err = remove(); err != nil {
+		return errors.Join(err, s.commitBinLocked(prev))
 	}
-	s.saveBinLocked()
+	if len(next) > 50 {
+		return s.commitBinLocked(next[:50])
+	}
+	return nil
 }
 
 func (s *extraStore) ListBin(platform string) []RecycledAccount {
@@ -113,34 +126,35 @@ func (s *extraStore) ListBin(platform string) []RecycledAccount {
 	return out
 }
 
-func (s *extraStore) Take(id string) (RecycledAccount, bool) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	for i, r := range s.bin {
-		if r.ID == id {
-			s.bin = append(s.bin[:i], s.bin[i+1:]...)
-			s.saveBinLocked()
-			return r, true
-		}
-	}
-	return RecycledAccount{}, false
-}
+var errMissingRecycleItem = errors.New("Không tìm thấy mục trong thùng rác")
 
-func (s *extraStore) Empty(platform string) {
+func (s *extraStore) removeItem(id string, restore func(RecycledAccount) error) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if platform == "" {
-		s.bin = nil
-	} else {
-		kept := make([]RecycledAccount, 0)
-		for _, r := range s.bin {
-			if !strings.EqualFold(r.Platform, platform) {
-				kept = append(kept, r)
+	for i, rec := range s.bin {
+		if rec.ID != id {
+			continue
+		}
+		if restore != nil {
+			if err := restore(rec); err != nil {
+				return err
 			}
 		}
-		s.bin = kept
+		return s.commitBinLocked(append(s.bin[:i:i], s.bin[i+1:]...))
 	}
-	s.saveBinLocked()
+	return errMissingRecycleItem
+}
+
+func (s *extraStore) Empty(platform string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	kept := make([]RecycledAccount, 0, len(s.bin))
+	for _, r := range s.bin {
+		if !strings.EqualFold(r.Platform, platform) {
+			kept = append(kept, r)
+		}
+	}
+	return s.commitBinLocked(kept)
 }
 
 func (s *extraStore) GetWakeup(platform string) WakeupConfig {
@@ -191,31 +205,48 @@ func (b *Backend) handleRecycleBinRestore(w http.ResponseWriter, r *http.Request
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	rec, ok := b.extra.Take(req.ID)
-	if !ok {
-		http.Error(w, "Không tìm thấy mục trong thùng rác", http.StatusNotFound)
+	var item RecycledAccount
+	err := b.extra.removeItem(req.ID, func(rec RecycledAccount) error {
+		item = rec
+		switch rec.Platform {
+		case "antigravity":
+			if b.agMgr == nil {
+				return errors.New("Antigravity chưa sẵn sàng")
+			}
+			var tok agmodel.TokenData
+			if err := json.Unmarshal(rec.Payload, &tok); err != nil {
+				return err
+			}
+			return b.agMgr.Store().SaveAccount(rec.Email, &tok)
+		case "codex":
+			if b.cxStore == nil {
+				return errors.New("Codex chưa sẵn sàng")
+			}
+			var env cxmodel.CodexAccountEnvelope
+			if err := json.Unmarshal(rec.Payload, &env); err != nil {
+				return err
+			}
+			return b.cxStore.SaveAccount(rec.Email, &env)
+		default:
+			return errors.New("Nền tảng không hợp lệ")
+		}
+	})
+	if err != nil {
+		binError(w, err)
 		return
 	}
-	switch strings.ToLower(rec.Platform) {
-	case "antigravity":
-		if b.agMgr != nil {
-			var tok agmodel.TokenData
-			if err := json.Unmarshal(rec.Payload, &tok); err == nil {
-				_ = b.agMgr.Store().SaveAccount(rec.Email, &tok)
-				if b.agPool != nil {
-					go func() { _, _ = b.agPool.PollAccount(b.ctx, rec.Email) }()
-				}
-			}
-		}
-	case "codex":
-		if b.cxStore != nil {
-			var env cxmodel.CodexAccountEnvelope
-			if err := json.Unmarshal(rec.Payload, &env); err == nil {
-				_ = b.cxStore.SaveAccount(rec.Email, &env)
-			}
-		}
+	if item.Platform == "antigravity" && b.agPool != nil {
+		go func() { _, _ = b.agPool.PollAccount(b.ctx, item.Email) }()
 	}
-	writeJSON(w, map[string]any{"ok": true, "message": "Đã khôi phục tài khoản " + rec.Email})
+	writeJSON(w, map[string]any{"ok": true, "message": "Đã khôi phục tài khoản " + item.Email})
+}
+
+func binError(w http.ResponseWriter, err error) {
+	if errors.Is(err, errMissingRecycleItem) {
+		http.Error(w, err.Error(), http.StatusNotFound)
+		return
+	}
+	http.Error(w, "Không thể cập nhật tài khoản hoặc thùng rác: "+err.Error(), http.StatusInternalServerError)
 }
 
 func (b *Backend) handleRecycleBinPurge(w http.ResponseWriter, r *http.Request) {
@@ -224,11 +255,23 @@ func (b *Backend) handleRecycleBinPurge(w http.ResponseWriter, r *http.Request) 
 		Platform string `json:"platform"`
 		EmptyAll bool   `json:"emptyAll"`
 	}
-	_ = json.NewDecoder(r.Body).Decode(&req)
-	if req.EmptyAll {
-		b.extra.Empty(req.Platform)
-	} else if req.ID != "" {
-		_, _ = b.extra.Take(req.ID)
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "Dữ liệu không hợp lệ", 400)
+		return
+	}
+	var err error
+	switch {
+	case req.EmptyAll && (req.Platform == "codex" || req.Platform == "antigravity"):
+		err = b.extra.Empty(req.Platform)
+	case !req.EmptyAll && req.ID != "":
+		err = b.extra.removeItem(req.ID, nil)
+	default:
+		http.Error(w, "Thiếu nền tảng hoặc mã mục", 400)
+		return
+	}
+	if err != nil {
+		binError(w, err)
+		return
 	}
 	writeJSON(w, map[string]any{"ok": true})
 }

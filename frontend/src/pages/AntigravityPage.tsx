@@ -328,6 +328,11 @@ export function AntigravityPage({
     };
   }, [accounts, maskEmails, tr]);
 
+  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
+  const visiblePage = Math.min(currentPage, totalPages);
+  useEffect(() => setCurrentPage(1), [search, filterTypes, selectedTags]);
+  useEffect(() => setCurrentPage((page) => Math.min(page, totalPages)), [totalPages]);
+
   const allSelected = filtered.length > 0 && filtered.every((a) => selected.has(a.email));
 
   const toggleSelect = (email: string) => {
@@ -1082,7 +1087,7 @@ export function AntigravityPage({
             onToast={onToast}
           />
 
-          {filtered.slice((currentPage - 1) * pageSize, currentPage * pageSize).map((acc) => {
+          {filtered.slice((visiblePage - 1) * pageSize, visiblePage * pageSize).map((acc) => {
             const isSelected = selected.has(acc.email);
             const isBusy = busyEmail === acc.email;
             return (
@@ -1393,8 +1398,8 @@ export function AntigravityPage({
 
       <PaginationControls
         totalItems={filtered.length}
-        currentPage={Math.min(currentPage, Math.max(1, Math.ceil(filtered.length / pageSize)))}
-        totalPages={Math.max(1, Math.ceil(filtered.length / pageSize))}
+        currentPage={visiblePage}
+        totalPages={totalPages}
         pageSize={pageSize}
         onPageSizeChange={(sz) => {
           setPageSize(sz);

@@ -34,7 +34,7 @@ type AccountManager interface {
 	GetActiveEmail() (string, error)
 	ListCards() ([]*CodexCardView, error)
 	SwitchAccount(ctx context.Context, email string) (model.SwitchResult, error)
-	ToggleStatus(email string) error
+	SetDisabled(email string, disabled bool) error
 }
 
 type AccountManagerConfig struct {
@@ -173,7 +173,7 @@ func (m *accountManager) DeleteAccount(email string) error {
 	return m.store.DeleteAccount(norm)
 }
 
-func (m *accountManager) ToggleStatus(email string) error {
+func (m *accountManager) SetDisabled(email string, disabled bool) error {
 	norm := strings.ToLower(strings.TrimSpace(email))
 	if norm == "" {
 		return store.ErrInvalidEmail
@@ -191,8 +191,11 @@ func (m *accountManager) ToggleStatus(email string) error {
 	if err != nil {
 		return err
 	}
+	if strings.EqualFold(acc.Status, "off") == disabled {
+		return nil
+	}
 	nextStatus := "off"
-	if strings.EqualFold(acc.Status, "off") {
+	if !disabled {
 		toks, tErr := acc.GetTokens()
 		if tErr != nil || !toks.IsValid() {
 			return errors.New("cannot enable account with invalid tokens")

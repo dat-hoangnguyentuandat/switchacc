@@ -311,6 +311,11 @@ export function CodexPage({
     };
   }, [accounts, maskEmails, tr]);
 
+  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
+  const visiblePage = Math.min(currentPage, totalPages);
+  useEffect(() => setCurrentPage(1), [search, filterPlans, selectedTags]);
+  useEffect(() => setCurrentPage((page) => Math.min(page, totalPages)), [totalPages]);
+
   const allSelected = filtered.length > 0 && filtered.every((a) => selected.has(a.id));
 
   const toggleSelect = (id: string) => {
@@ -964,7 +969,7 @@ export function CodexPage({
             onToast={onToast}
           />
 
-          {filtered.slice((currentPage - 1) * pageSize, currentPage * pageSize).map((acc) => {
+          {filtered.slice((visiblePage - 1) * pageSize, visiblePage * pageSize).map((acc) => {
             const isSelected = selected.has(acc.id);
             const isBusy = busyId === acc.id;
             return (
@@ -1147,8 +1152,8 @@ export function CodexPage({
 
       <PaginationControls
         totalItems={filtered.length}
-        currentPage={Math.min(currentPage, Math.max(1, Math.ceil(filtered.length / pageSize)))}
-        totalPages={Math.max(1, Math.ceil(filtered.length / pageSize))}
+        currentPage={visiblePage}
+        totalPages={totalPages}
         pageSize={pageSize}
         onPageSizeChange={(sz) => {
           setPageSize(sz);

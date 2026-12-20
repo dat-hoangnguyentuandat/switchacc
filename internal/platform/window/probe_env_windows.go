@@ -10,6 +10,7 @@ import (
 	"golang.org/x/sys/windows"
 
 	"switchacc/internal/core/brand"
+	"switchacc/internal/platform/glfallback"
 )
 
 const (
@@ -142,19 +143,6 @@ func queryWindowMonitorAdapter(hwnd uintptr) (string, string, string) {
 	return fallbackName, fallbackStr, fallbackID
 }
 
-func readBoundedGLString(ptr uintptr, maxLen int) string {
-	if ptr == 0 || maxLen <= 0 {
-		return ""
-	}
-	buf := unsafe.Slice((*byte)(unsafe.Pointer(ptr)), maxLen)
-	for i, b := range buf {
-		if b == 0 {
-			return string(buf[:i])
-		}
-	}
-	return string(buf)
-}
-
 func queryOpenGLVendorRenderer(hwnd uintptr) (string, string) {
 	glMod, err := windows.LoadLibrary("opengl32.dll")
 	if err != nil {
@@ -176,7 +164,7 @@ func queryOpenGLVendorRenderer(hwnd uintptr) (string, string) {
 	if curCtx, _, _ := syscall.SyscallN(pWglGetCurrent); curCtx != 0 {
 		vPtr, _, _ := syscall.SyscallN(pGlGetString, glVendor)
 		rPtr, _, _ := syscall.SyscallN(pGlGetString, glRenderer)
-		return strings.TrimSpace(readBoundedGLString(vPtr, 256)), strings.TrimSpace(readBoundedGLString(rPtr, 256))
+		return strings.TrimSpace(glfallback.GLString(vPtr)), strings.TrimSpace(glfallback.GLString(rPtr))
 	}
 
 	pWglCreate, err := windows.GetProcAddress(glMod, "wglCreateContext")
@@ -266,5 +254,5 @@ func queryOpenGLVendorRenderer(hwnd uintptr) (string, string) {
 
 	vPtr, _, _ := syscall.SyscallN(pGlGetString, glVendor)
 	rPtr, _, _ := syscall.SyscallN(pGlGetString, glRenderer)
-	return strings.TrimSpace(readBoundedGLString(vPtr, 256)), strings.TrimSpace(readBoundedGLString(rPtr, 256))
+	return strings.TrimSpace(glfallback.GLString(vPtr)), strings.TrimSpace(glfallback.GLString(rPtr))
 }

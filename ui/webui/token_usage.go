@@ -52,14 +52,14 @@ type ModelUsageRowDTO struct {
 }
 
 type SessionUsageRowDTO struct {
-	ID          string `json:"id"`
-	Model       string `json:"model"`
-	UpdatedAt   string `json:"updatedAt"`
-	InputTokens int64  `json:"inputTokens"`
-	OutputTokens int64 `json:"outputTokens"`
-	CacheTotal  int64  `json:"cacheTotal"`
-	TotalTokens int64  `json:"totalTokens"`
-	Turns       int64  `json:"turns"`
+	ID           string `json:"id"`
+	Model        string `json:"model"`
+	UpdatedAt    string `json:"updatedAt"`
+	InputTokens  int64  `json:"inputTokens"`
+	OutputTokens int64  `json:"outputTokens"`
+	CacheTotal   int64  `json:"cacheTotal"`
+	TotalTokens  int64  `json:"totalTokens"`
+	Turns        int64  `json:"turns"`
 }
 
 type AntigravityDesktopSettingsDTO struct {
@@ -75,15 +75,14 @@ type desktopSettingsStore struct {
 	cfg  AntigravityDesktopSettingsDTO
 }
 
+func defaultDesktopSettings() AntigravityDesktopSettingsDTO {
+	return AntigravityDesktopSettingsDTO{Layout: "software_engineering", Permission: "auto", QuotaCapsuleEnabled: true}
+}
+
 func newDesktopSettingsStore() *desktopSettingsStore {
 	s := &desktopSettingsStore{
 		path: filepath.Join(storage.ResolveLogsDir(), "antigravity_desktop_settings.json"),
-		cfg: AntigravityDesktopSettingsDTO{
-			ChineseEnabled:      false,
-			Layout:              "software_engineering",
-			Permission:          "auto",
-			QuotaCapsuleEnabled: true,
-		},
+		cfg:  defaultDesktopSettings(),
 	}
 	if raw, err := os.ReadFile(s.path); err == nil {
 		_ = json.Unmarshal(raw, &s.cfg)
@@ -114,12 +113,7 @@ func (s *desktopSettingsStore) Update(patch map[string]any) AntigravityDesktopSe
 		s.cfg.QuotaCapsuleEnabled = v
 	}
 	if reset, ok := patch["restoreDefaults"].(bool); ok && reset {
-		s.cfg = AntigravityDesktopSettingsDTO{
-			ChineseEnabled:      false,
-			Layout:              "software_engineering",
-			Permission:          "request_review",
-			QuotaCapsuleEnabled: false,
-		}
+		s.cfg = defaultDesktopSettings()
 	}
 	_ = os.MkdirAll(filepath.Dir(s.path), 0o755)
 	if raw, err := json.MarshalIndent(s.cfg, "", "  "); err == nil {
@@ -371,19 +365,19 @@ func scanCodexTokenUsage(preset string) TokenUsageSummaryDTO {
 
 		sc := bufio.NewScanner(f)
 		sc.Buffer(make([]byte, 64*1024), 4*1024*1024)
-		var sIn, sOut, sCache, sReas, sTurns int64
-		var lastTotal *codexUsage
+		var session SessionUsageRowDTO
+		session.ID = strings.TrimSuffix(d.Name(), ".jsonl")
 		sessionModel := "codex"
 		var lastTs time.Time
-
+		var previous codexUsage
+		var haveTotal bool
 		for sc.Scan() {
 			raw := sc.Bytes()
-			s := string(raw)
-			if !strings.Contains(s, "token_count") && !strings.Contains(s, "session_meta") {
+			if !strings.Contains(string(raw), "token_count") && !strings.Contains(string(raw), "session_meta") && !strings.Contains(string(raw), "turn_context") {
 				continue
 			}
 			var rec codexLine
-			if err := json.Unmarshal(raw, &rec); err != nil {
+			if json.Unmarshal(raw, &rec) != nil {
 				continue
 			}
 			if rec.Payload.Model != "" {
@@ -392,93 +386,88 @@ func scanCodexTokenUsage(preset string) TokenUsageSummaryDTO {
 			if rec.Payload.Type != "token_count" || rec.Payload.Info == nil {
 				continue
 			}
-			var ts time.Time
-			if rec.Timestamp != "" {
-				if parsed, err := time.Parse(time.RFC3339Nano, rec.Timestamp); err == nil {
-					ts = parsed
+			usage := rec.Payload.Info
+			var u codexUsage
+			if usage.LastTokenUsage != nil {
+				u = *usage.LastTokenUsage
+			} else if usage.TotalTokenUsage != nil {
+				u = *usage.TotalTokenUsage
+				if haveTotal && u.InputTokens >= previous.InputTokens && u.OutputTokens >= previous.OutputTokens {
+					u.InputTokens -= previous.InputTokens
+					u.CachedInputTokens -= previous.CachedInputTokens
+					u.OutputTokens -= previous.OutputTokens
+					u.ReasoningOutputTokens -= previous.ReasoningOutputTokens
+					u.TotalTokens -= previous.TotalTokens
 				}
+			} else {
+				continue
 			}
-			if ts.IsZero() {
+			if usage.TotalTokenUsage != nil {
+				if haveTotal && previous == *usage.TotalTokenUsage {
+					continue
+				}
+				previous = *usage.TotalTokenUsage
+				haveTotal = true
+			}
+			ts, err := time.Parse(time.RFC3339Nano, rec.Timestamp)
+			if err != nil {
 				ts = info.ModTime()
 			}
 			if !cutoff.IsZero() && ts.Before(cutoff) {
 				continue
 			}
-			if ts.After(lastTs) {
-				lastTs = ts
+			// Cached input and reasoning are subsets of input and output respectively.
+			cached := max(int64(0), min(u.InputTokens, u.CachedInputTokens))
+			input := max(int64(0), u.InputTokens-cached)
+			reasoning := max(int64(0), min(u.OutputTokens, u.ReasoningOutputTokens))
+			output := max(int64(0), u.OutputTokens-reasoning)
+			total := u.TotalTokens
+			if total <= 0 {
+				total = input + cached + output + reasoning
 			}
-			if rec.Payload.Info.LastTokenUsage != nil {
-				u := rec.Payload.Info.LastTokenUsage
-				nonCachedIn := u.InputTokens - u.CachedInputTokens
-				if nonCachedIn < 0 {
-					nonCachedIn = u.InputTokens
-				}
-				sIn += nonCachedIn
-				sCache += u.CachedInputTokens
-				sOut += u.OutputTokens
-				sReas += u.ReasoningOutputTokens
-				sTurns++
-			} else if rec.Payload.Info.TotalTokenUsage != nil {
-				lastTotal = rec.Payload.Info.TotalTokenUsage
-				sTurns++
+			if total == 0 {
+				continue
 			}
-		}
-
-		if sIn == 0 && sOut == 0 && sCache == 0 && lastTotal != nil {
-			nonCachedIn := lastTotal.InputTokens - lastTotal.CachedInputTokens
-			if nonCachedIn < 0 {
-				nonCachedIn = lastTotal.InputTokens
-			}
-			sIn = nonCachedIn
-			sCache = lastTotal.CachedInputTokens
-			sOut = lastTotal.OutputTokens
-			sReas = lastTotal.ReasoningOutputTokens
-		}
-
-		if sTurns > 0 || sIn > 0 || sOut > 0 || sCache > 0 {
-			tot := sIn + sReas + sOut + sCache
-			out.InputTokens += sIn
-			out.ReasoningTokens += sReas
-			out.OutputTokens += sOut
-			out.CacheReadTokens += sCache
-			out.CacheTotal += sCache
-			out.TotalTokens += tot
-			out.Turns += sTurns
-			out.Sessions++
-
-			mr, ok := byModel[sessionModel]
-			if !ok {
+			out.InputTokens += input
+			out.OutputTokens += output
+			out.ReasoningTokens += reasoning
+			out.CacheReadTokens += cached
+			out.CacheTotal += cached
+			out.TotalTokens += total
+			out.Turns++
+			mr := byModel[sessionModel]
+			if mr == nil {
 				mr = &ModelUsageRowDTO{Model: sessionModel}
 				byModel[sessionModel] = mr
 			}
-			mr.InputTokens += sIn
-			mr.ReasoningTokens += sReas
-			mr.OutputTokens += sOut
-			mr.CacheTotal += sCache
-			mr.TotalTokens += tot
-			mr.Turns += sTurns
-
-			if lastTs.IsZero() {
-				lastTs = info.ModTime()
+			mr.InputTokens += input
+			mr.OutputTokens += output
+			mr.ReasoningTokens += reasoning
+			mr.CacheTotal += cached
+			mr.TotalTokens += total
+			mr.Turns++
+			day := ts.Local().Format("2006-01-02")
+			dp := byDay[day]
+			if dp == nil {
+				dp = &DailyUsagePointDTO{Date: day, Label: ts.Local().Format("02/01")}
+				byDay[day] = dp
 			}
-			dayKey := lastTs.Local().Format("2006-01-02")
-			dp, ok := byDay[dayKey]
-			if !ok {
-				dp = &DailyUsagePointDTO{Date: dayKey, Label: lastTs.Local().Format("02/01")}
-				byDay[dayKey] = dp
+			dp.TotalTokens += total
+			dp.Turns++
+			if ts.After(lastTs) {
+				lastTs = ts
+				session.Model = sessionModel
 			}
-			dp.TotalTokens += tot
-			dp.Turns += sTurns
-			sessions = append(sessions, SessionUsageRowDTO{
-				ID:           strings.TrimSuffix(d.Name(), ".jsonl"),
-				Model:        sessionModel,
-				UpdatedAt:    lastTs.Local().Format("02/01/2006 15:04"),
-				InputTokens:  sIn,
-				OutputTokens: sOut + sReas,
-				CacheTotal:   sCache,
-				TotalTokens:  tot,
-				Turns:        sTurns,
-			})
+			session.InputTokens += input
+			session.OutputTokens += output + reasoning
+			session.CacheTotal += cached
+			session.TotalTokens += total
+			session.Turns++
+		}
+		if session.Turns > 0 {
+			session.UpdatedAt = lastTs.Local().Format("02/01/2006 15:04")
+			sessions = append(sessions, session)
+			out.Sessions++
 		}
 		return nil
 	})

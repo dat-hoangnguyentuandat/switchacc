@@ -371,10 +371,14 @@ export function RecycleBinModal({
                     type="button"
                     className="btn btn-primary btn-sm"
                     onClick={async () => {
-                      const res = await api.restoreRecycleItem(it.id);
-                      onToast(res.message || tr('Đã khôi phục tài khoản', 'Account restored', '已恢复账号'));
-                      await load();
-                      await onRestored();
+                      try {
+                        const res = await api.restoreRecycleItem(it.id);
+                        onToast(res.message || tr('Đã khôi phục tài khoản', 'Account restored', '已恢复账号'));
+                        await load();
+                        await onRestored();
+                      } catch (error) {
+                        onToast(String(error));
+                      }
                     }}
                   >
                     <RotateCcw size={13} />
@@ -1335,9 +1339,13 @@ export function WakeupSubView({
                     type="button"
                     className="btn btn-secondary btn-sm"
                     onClick={async () => {
-                      const res = await api.mutateWakeupTask({ action: 'run', id: tk.id, platform });
-                      setTasks(res.items || []);
-                      onToast(res.message || tr('Đã chạy nhiệm vụ', 'Task executed', '已运行任务'));
+                      try {
+                        const res = await api.mutateWakeupTask({ action: 'run', id: tk.id, platform });
+                        setTasks(res.items || []);
+                        onToast(res.message || tr('Đã chạy nhiệm vụ', 'Task executed', '已运行任务'));
+                      } catch (error) {
+                        onToast(String(error));
+                      }
                     }}
                   >
                     <Play size={13} />

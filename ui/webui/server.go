@@ -21,9 +21,6 @@ import (
 	"switchacc/internal/core/preferences"
 	"switchacc/internal/core/storage"
 	"switchacc/internal/core/version"
-	"switchacc/internal/platform/browser"
-	"switchacc/internal/platform/paths"
-	"switchacc/internal/platform/proc"
 	agauto "switchacc/internal/engines/antigravity/automation"
 	agconn "switchacc/internal/engines/antigravity/connector"
 	agmgr "switchacc/internal/engines/antigravity/manager"
@@ -41,6 +38,9 @@ import (
 	cxstore "switchacc/internal/engines/codex/store"
 	cxswitch "switchacc/internal/engines/codex/switching"
 	cxtel "switchacc/internal/engines/codex/telemetry"
+	"switchacc/internal/platform/browser"
+	"switchacc/internal/platform/paths"
+	"switchacc/internal/platform/proc"
 	"switchacc/updater"
 )
 
@@ -155,13 +155,13 @@ type OAuthStatusDTO struct {
 }
 
 type Backend struct {
-	mu           sync.RWMutex
-	ctx          context.Context
-	cancel       context.CancelFunc
-	prefsPath    string
-	prefs        *preferences.UIPreferences
-	onAlwaysTop  func(bool)
-	oauthStatus  map[string]OAuthStatusDTO
+	mu          sync.RWMutex
+	ctx         context.Context
+	cancel      context.CancelFunc
+	prefsPath   string
+	prefs       *preferences.UIPreferences
+	onAlwaysTop func(bool)
+	oauthStatus map[string]OAuthStatusDTO
 
 	agStoreDir   string
 	agMgr        *agmgr.AccountManager
@@ -172,31 +172,31 @@ type Backend struct {
 	agSwitchGate *agauto.SwitchGate
 	agOverview   *agmgr.AccountOverview
 
-	cxStoreDir   string
-	cxStore      cxstore.AccountStore
-	cxMgr        cxmgr.AccountManager
-	cxOAuth      cxmgr.OAuthManager
-	cxSwitchSvc  *cxswitch.Service
-	cxBroker     *cxbroker.Client
-	cxIPC        *cxipc.Client
-	cxDesktop    *cxrel.WindowsChatGPTLifecycle
-	cxCache      *cxtel.QuotaCache
-	cxPool       *cxtel.TelemetryPool
-	cxCoord      *cxtel.RefreshCoordinator
-	cxResetSvc   *cxtel.ResetService
-	cxAutoCtrl   *cxauto.AutomationController
-	cxCards      []*cxmgr.CodexCardView
-	cxDesktopOn  bool
-	cxCLIOn      bool
+	cxStoreDir  string
+	cxStore     cxstore.AccountStore
+	cxMgr       cxmgr.AccountManager
+	cxOAuth     cxmgr.OAuthManager
+	cxSwitchSvc *cxswitch.Service
+	cxBroker    *cxbroker.Client
+	cxIPC       *cxipc.Client
+	cxDesktop   *cxrel.WindowsChatGPTLifecycle
+	cxCache     *cxtel.QuotaCache
+	cxPool      *cxtel.TelemetryPool
+	cxCoord     *cxtel.RefreshCoordinator
+	cxResetSvc  *cxtel.ResetService
+	cxAutoCtrl  *cxauto.AutomationController
+	cxCards     []*cxmgr.CodexCardView
+	cxDesktopOn bool
+	cxCLIOn     bool
 
-	updaterSvc   *updater.Service
-	updState     *appUpdaterState
-	meta         *metaStore
-	extra        *extraStore
-	desktopCfg   *desktopSettingsStore
-	suite        *suiteStore
-	listener     net.Listener
-	httpServer   *http.Server
+	updaterSvc *updater.Service
+	updState   *appUpdaterState
+	meta       *metaStore
+	extra      *extraStore
+	desktopCfg *desktopSettingsStore
+	suite      *suiteStore
+	listener   net.Listener
+	httpServer *http.Server
 }
 
 func NewBackend() *Backend {
@@ -227,10 +227,10 @@ func NewBackend() *Backend {
 		oauthStatus: map[string]OAuthStatusDTO{},
 		updaterSvc:  updater.NewService(updater.Config{CurrentVersion: version.Version}),
 		updState:    newAppUpdaterState(),
-		meta:       newMetaStore(),
-		extra:      newExtraStore(),
-		desktopCfg: newDesktopSettingsStore(),
-		suite:      newSuiteStore(),
+		meta:        newMetaStore(),
+		extra:       newExtraStore(),
+		desktopCfg:  newDesktopSettingsStore(),
+		suite:       newSuiteStore(),
 	}
 	b.initEngines()
 	go func() {
@@ -705,7 +705,7 @@ func (b *Backend) handleGetState(w http.ResponseWriter, _ *http.Request) {
 					Email:          acc.Email,
 					Tier:           acc.Tier,
 					IsCurrent:      acc.IsActive,
-					Disabled:       strings.EqualFold(acc.Status, "disabled"),
+					Disabled:       strings.EqualFold(acc.Status, agstore.AccountStatusOff) || strings.EqualFold(acc.Status, "disabled"),
 					LastSwitchedAt: am.LastSwitchedAt,
 					Tags:           am.Tags,
 					Note:           am.Note,
@@ -1122,17 +1122,20 @@ func (b *Backend) handleAGDelete(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	if b.agMgr != nil {
-		if tok, err := b.agMgr.Store().GetAccount(req.Email); err == nil && tok != nil {
-			b.extra.Push("antigravity", req.Email, tok)
-		}
-		if err := b.agMgr.RemoveAccount(req.Email); err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
-		}
-		if b.agCache != nil {
-			b.agCache.Delete(req.Email)
-		}
+	if b.agMgr == nil {
+		http.Error(w, "Antigravity chưa sẵn sàng", 503)
+		return
+	}
+	tok, err := b.agMgr.Store().GetAccount(req.Email)
+	if err == nil {
+		err = b.extra.recycle("antigravity", req.Email, tok, func() error { return b.agMgr.RemoveAccount(req.Email) })
+	}
+	if err != nil {
+		binError(w, err)
+		return
+	}
+	if b.agCache != nil {
+		b.agCache.Delete(req.Email)
 	}
 	writeJSON(w, map[string]any{"ok": true})
 }
@@ -1253,17 +1256,20 @@ func (b *Backend) handleCodexSwitch(w http.ResponseWriter, r *http.Request) {
 
 func (b *Backend) handleCodexToggle(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		ID string `json:"id"`
+		ID       string `json:"id"`
+		Disabled *bool  `json:"disabled"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || strings.TrimSpace(req.ID) == "" || req.Disabled == nil {
+		http.Error(w, "Thiếu tài khoản hoặc trạng thái", http.StatusBadRequest)
 		return
 	}
-	if b.cxMgr != nil {
-		if err := b.cxMgr.ToggleStatus(req.ID); err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
-		}
+	if b.cxMgr == nil {
+		http.Error(w, "Codex chưa sẵn sàng", http.StatusServiceUnavailable)
+		return
+	}
+	if err := b.cxMgr.SetDisabled(req.ID, *req.Disabled); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
 	}
 	writeJSON(w, map[string]any{"ok": true})
 }
@@ -1276,16 +1282,17 @@ func (b *Backend) handleCodexDelete(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	if b.cxMgr != nil {
-		if b.cxStore != nil {
-			if env, err := b.cxStore.GetAccount(req.ID); err == nil && env != nil {
-				b.extra.Push("codex", req.ID, env)
-			}
-		}
-		if err := b.cxMgr.DeleteAccount(req.ID); err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
-		}
+	if b.cxMgr == nil || b.cxStore == nil {
+		http.Error(w, "Codex chưa sẵn sàng", 503)
+		return
+	}
+	env, err := b.cxStore.GetAccount(req.ID)
+	if err == nil {
+		err = b.extra.recycle("codex", req.ID, env, func() error { return b.cxMgr.DeleteAccount(req.ID) })
+	}
+	if err != nil {
+		binError(w, err)
+		return
 	}
 	writeJSON(w, map[string]any{"ok": true})
 }
@@ -1493,6 +1500,10 @@ func (b *Backend) handleCodexImport(w http.ResponseWriter, r *http.Request) {
 			lastErr = err
 			continue
 		}
+		var metadata AccountMeta
+		if b.meta != nil && json.Unmarshal(rawTrimmed, &metadata) == nil {
+			b.meta.importMeta("codex", env.Email, metadata)
+		}
 		saved++
 	}
 	if saved == 0 {
@@ -1517,6 +1528,10 @@ func (b *Backend) handleCodexImportLocal(w http.ResponseWriter, _ *http.Request)
 		return
 	}
 	if err := b.cxMgr.BootstrapActiveSession(); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			http.Error(w, "Không tìm thấy phiên Codex cục bộ. Hãy đăng nhập Codex trước khi nhập.", http.StatusNotFound)
+			return
+		}
 		http.Error(w, "Không đọc được phiên Codex cục bộ: "+err.Error(), http.StatusInternalServerError)
 		return
 	}
@@ -1547,6 +1562,7 @@ func (b *Backend) handleAGImportBatch(w http.ResponseWriter, r *http.Request) {
 	}
 
 	type entry struct {
+		AccountMeta
 		Email        string `json:"email"`
 		RefreshToken string `json:"refresh_token"`
 		RefreshAlt   string `json:"refreshToken"`
@@ -1597,6 +1613,9 @@ func (b *Backend) handleAGImportBatch(w http.ResponseWriter, r *http.Request) {
 			Email:        email,
 			RefreshToken: rt,
 		}); err == nil {
+			if b.meta != nil {
+				b.meta.importMeta("antigravity", email, item.AccountMeta)
+			}
 			saved++
 		}
 	}

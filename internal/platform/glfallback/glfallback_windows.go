@@ -236,8 +236,8 @@ func probeWin32OpenGL21() (bool, string, error) {
 	verPtr, _, _ := syscall.SyscallN(pGlGetString, glVersion)
 	renPtr, _, _ := syscall.SyscallN(pGlGetString, glRenderer)
 
-	version := strings.TrimSpace(readCStringBounded(verPtr, 256))
-	renderer := strings.TrimSpace(readCStringBounded(renPtr, 256))
+	version := strings.TrimSpace(GLString(verPtr))
+	renderer := strings.TrimSpace(GLString(renPtr))
 	if renderer == "" {
 		renderer = "GDI Generic"
 	}
@@ -252,17 +252,19 @@ func probeWin32OpenGL21() (bool, string, error) {
 	return true, renderer, nil
 }
 
-func readCStringBounded(ptr uintptr, maxLen int) string {
-	if ptr == 0 || maxLen <= 0 {
+var copyGLString = windows.NewLazySystemDLL("kernel32.dll").NewProc("lstrcpynA")
+
+// GLString copies a driver-owned, NUL-terminated ASCII value while its OpenGL
+// context is current. The native copy stops at the terminator or 256 bytes.
+func GLString(ptr uintptr) string {
+	if ptr == 0 {
 		return ""
 	}
-	buf := unsafe.Slice((*byte)(unsafe.Pointer(ptr)), maxLen)
-	for i, b := range buf {
-		if b == 0 {
-			return string(buf[:i])
-		}
+	var buf [257]byte
+	if ok, _, _ := copyGLString.Call(uintptr(unsafe.Pointer(&buf[0])), ptr, uintptr(len(buf))); ok == 0 {
+		return ""
 	}
-	return string(buf)
+	return windows.ByteSliceToString(buf[:])
 }
 
 func queryPrimaryAdapterFingerprint() string {

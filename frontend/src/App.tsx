@@ -33,6 +33,7 @@ const EMPTY_STATE: AppStateDTO = {
     alwaysOnTop: false,
     agAutoSwitch: false,
     codexAutoSwitch: false,
+    defaultTerminal: 'PowerShell',
   },
   antigravity: [],
   codex: [],

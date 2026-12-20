@@ -246,42 +246,33 @@ func (r *sessionReloader) Reconcile() error {
 	defer r.gate.Unlock()
 
 	if r.store == nil {
-		return nil
+		return errors.New("Codex store unavailable")
 	}
-	st, _ := r.probe(context.Background())
-	authPath := r.activeAuthPath
-	if st.AuthPath != "" {
-		authPath = st.AuthPath
-	}
-	if authPath == "" {
-		return nil
-	}
-	raw, err := credentialio.Read(authPath)
+	st, err := r.probe(context.Background())
 	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return nil
-		}
+		return err
+	}
+	if st.AuthPath == "" {
+		return errors.New("missing Codex auth path")
+	}
+	raw, err := credentialio.Read(st.AuthPath)
+	if err != nil {
 		return err
 	}
 	email, accID, err := model.ValidateAuth(raw)
 	if err != nil {
-		return nil
+		return err
 	}
 	norm := strings.ToLower(strings.TrimSpace(email))
 	gen := model.CredentialGeneration(raw)
-
-	_ = r.store.MergeActiveCredential(norm, &model.CodexAccountEnvelope{
-		Email:      norm,
-		AuthData:   json.RawMessage(raw),
-		Generation: gen,
+	if err := r.store.MergeActiveCredential(norm, &model.CodexAccountEnvelope{
+		Email: norm, AuthData: json.RawMessage(raw), Generation: gen,
+	}); err != nil {
+		return err
+	}
+	return r.writeBinding(Binding{
+		Email: norm, AccountID: accID, Generation: gen, AuthPath: st.AuthPath,
 	})
-	_ = r.writeBinding(Binding{
-		Email:      norm,
-		AccountID:  accID,
-		Generation: gen,
-		AuthPath:   authPath,
-	})
-	return nil
 }
 
 func (r *sessionReloader) quiescent(ctx context.Context, authPath string) error {

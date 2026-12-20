@@ -48,8 +48,7 @@ func (s *nativeFrameStrategy) HandleMessage(hwnd uintptr, msg uint32, wParam, lP
 	}
 	if isMax {
 		if work, ok := effectiveMaximizedWorkRect(hwnd); ok {
-			params := (*ncCalcSizeParams)(unsafe.Pointer(lParam))
-			params.Rgrc[0] = work
+			setClientRect(lParam, work)
 		}
 	}
 	return 0, true

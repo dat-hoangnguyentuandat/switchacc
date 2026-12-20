@@ -29,13 +29,9 @@ type processTreePlatform struct {
 var (
 	modNtdll    = windows.NewLazySystemDLL("ntdll.dll")
 	modIphlpapi = windows.NewLazySystemDLL("iphlpapi.dll")
-	modVersion  = windows.NewLazySystemDLL("version.dll")
 
 	procNtQueryInformationProcess = modNtdll.NewProc("NtQueryInformationProcess")
 	procGetExtendedTcpTable       = modIphlpapi.NewProc("GetExtendedTcpTable")
-	procGetFileVersionInfoSizeW   = modVersion.NewProc("GetFileVersionInfoSizeW")
-	procGetFileVersionInfoW       = modVersion.NewProc("GetFileVersionInfoW")
-	procVerQueryValueW            = modVersion.NewProc("VerQueryValueW")
 )
 
 func configureHiddenCommandPlatform(cmd *exec.Cmd) {
@@ -440,52 +436,27 @@ func readAppVersionPlatform(appPath string) (string, error) {
 		return "", err
 	}
 
-	pathPtr, err := windows.UTF16PtrFromString(cleaned)
+	var handle windows.Handle
+	size, err := windows.GetFileVersionInfoSize(cleaned, &handle)
 	if err != nil {
 		return "", err
 	}
-	var handle uint32
-	size, _, _ := procGetFileVersionInfoSizeW.Call(
-		uintptr(unsafe.Pointer(pathPtr)),
-		uintptr(unsafe.Pointer(&handle)),
-	)
 	if size == 0 {
-		return "", errors.New("GetFileVersionInfoSizeW returned 0")
+		return "", errors.New("empty version resource")
 	}
-
 	buf := make([]byte, size)
-	r1, _, _ := procGetFileVersionInfoW.Call(
-		uintptr(unsafe.Pointer(pathPtr)),
-		0,
-		size,
-		uintptr(unsafe.Pointer(&buf[0])),
-	)
-	if r1 == 0 {
-		return "", errors.New("GetFileVersionInfoW failed")
+	block := unsafe.Pointer(&buf[0])
+	if err := windows.GetFileVersionInfo(cleaned, 0, size, block); err != nil {
+		return "", err
 	}
-
-	subBlock, _ := windows.UTF16PtrFromString(`\`)
-	var infoPtr uintptr
-	var infoLen uint32
-	r1, _, _ = procVerQueryValueW.Call(
-		uintptr(unsafe.Pointer(&buf[0])),
-		uintptr(unsafe.Pointer(subBlock)),
-		uintptr(unsafe.Pointer(&infoPtr)),
-		uintptr(unsafe.Pointer(&infoLen)),
-	)
-	if r1 == 0 || infoPtr == 0 {
-		return "", errors.New("VerQueryValueW failed")
+	var fixed *windows.VS_FIXEDFILEINFO
+	var length uint32
+	if err := windows.VerQueryValue(block, `\`, unsafe.Pointer(&fixed), &length); err != nil {
+		return "", err
 	}
-
-	type vsFixedFileInfo struct {
-		Signature        uint32
-		StrucVersion     uint32
-		FileVersionMS    uint32
-		FileVersionLS    uint32
-		ProductVersionMS uint32
-		ProductVersionLS uint32
+	if fixed == nil || uintptr(length) < unsafe.Sizeof(*fixed) || fixed.Signature != 0xFEEF04BD {
+		return "", errors.New("invalid file version resource")
 	}
-	fixed := (*vsFixedFileInfo)(unsafe.Pointer(infoPtr))
 	major := (fixed.FileVersionMS >> 16) & 0xffff
 	minor := fixed.FileVersionMS & 0xffff
 	patch := (fixed.FileVersionLS >> 16) & 0xffff

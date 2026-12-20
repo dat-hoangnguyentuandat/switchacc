@@ -82,6 +82,8 @@ type ghReleasePayload struct {
 func (b *Backend) checkGitHubRelease(ctx context.Context) UpdateStatusDTO {
 	b.updState.update(func(d *UpdateStatusDTO) {
 		d.Status = "checking"
+		d.AssetName, d.AssetURL, d.ChecksumURL = "", "", ""
+		d.LatestVersion, d.ReleaseName, d.ReleaseNotes, d.ReleaseURL = "", "", "", ""
 		d.CurrentVersion = version.Version
 		d.Error = ""
 	})
@@ -196,7 +198,7 @@ func (b *Backend) handleUpdaterCheck(w http.ResponseWriter, _ *http.Request) {
 
 func (b *Backend) handleUpdaterInstall(w http.ResponseWriter, _ *http.Request) {
 	st := b.updState.snapshot()
-	if strings.TrimSpace(st.AssetURL) == "" {
+	if st.Status != "available" || strings.TrimSpace(st.AssetURL) == "" {
 		http.Error(w, "Không tìm thấy gói cài đặt phù hợp trong bản phát hành mới nhất", http.StatusBadRequest)
 		return
 	}

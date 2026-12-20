@@ -147,9 +147,13 @@ type minMaxInfo struct {
 	PtMaxTrackSize winPoint
 }
 
-type ncCalcSizeParams struct {
-	Rgrc  [3]Rect
-	Lppos uintptr
+// Win32 supplies a native address in LPARAM for these messages. Copy only
+// the documented structure while the synchronous callback owns the buffer.
+var moveMemory = windows.NewLazySystemDLL("kernel32.dll").NewProc("RtlMoveMemory")
+
+func setClientRect(lParam uintptr, work Rect) {
+	// The first RECT in NCCALCSIZE_PARAMS contains the proposed client area.
+	moveMemory.Call(lParam, uintptr(unsafe.Pointer(&work)), unsafe.Sizeof(work))
 }
 
 type framelessModeStrategy interface {
@@ -469,7 +473,8 @@ func framelessWndProc(hwnd uintptr, msg uint32, wParam, lParam uintptr) uintptr 
 	switch msg {
 	case wmGetMinMaxInfo:
 		if lParam != 0 {
-			mmi := (*minMaxInfo)(unsafe.Pointer(lParam))
+			var mmi minMaxInfo
+			moveMemory.Call(uintptr(unsafe.Pointer(&mmi)), lParam, unsafe.Sizeof(mmi))
 			dpi := getWindowDPI(hwnd)
 			if minW := scaleMinTrackPx(cfg.MinLogicalWidth, dpi); minW > 0 {
 				mmi.PtMinTrackSize.X = minW
@@ -483,6 +488,7 @@ func framelessWndProc(hwnd uintptr, msg uint32, wParam, lParam uintptr) uintptr 
 				mmi.PtMaxSize.X = work.Right - work.Left
 				mmi.PtMaxSize.Y = work.Bottom - work.Top
 			}
+			moveMemory.Call(lParam, uintptr(unsafe.Pointer(&mmi)), unsafe.Sizeof(mmi))
 			return 0
 		}
 

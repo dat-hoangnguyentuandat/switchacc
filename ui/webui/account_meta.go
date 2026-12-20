@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"switchacc/internal/core/storage"
+	cxmodel "switchacc/internal/engines/codex/model"
 )
 
 type AccountMeta struct {
@@ -86,6 +87,24 @@ func (s *metaStore) Get(platform, id string) AccountMeta {
 		m.Tags = append([]string(nil), m.Tags...)
 	}
 	return m
+}
+
+func (s *metaStore) importMeta(platform, id string, m AccountMeta) {
+	if m.Tags != nil {
+		s.SetTags(platform, id, m.Tags)
+	}
+	if m.Note != "" {
+		s.SetNote(platform, id, m.Note)
+	}
+	if m.LastSwitchedAt != "" {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		k := metaKey(platform, id)
+		v := s.meta[k]
+		v.LastSwitchedAt = m.LastSwitchedAt
+		s.meta[k] = v
+		s.saveMetaLocked()
+	}
 }
 
 func (s *metaStore) SetTags(platform, id string, tags []string) AccountMeta {
@@ -286,7 +305,10 @@ func (b *Backend) handleCodexExport(w http.ResponseWriter, r *http.Request) {
 		if len(filter) > 0 && !filter[strings.ToLower(strings.TrimSpace(acc.Email))] {
 			continue
 		}
-		out = append(out, acc)
+		out = append(out, struct {
+			*cxmodel.CodexAccountEnvelope
+			AccountMeta
+		}{acc, b.meta.Get("codex", acc.Email)})
 	}
 	raw, _ := json.MarshalIndent(out, "", "  ")
 	writeJSON(w, map[string]any{"ok": true, "count": len(out), "json": string(raw)})

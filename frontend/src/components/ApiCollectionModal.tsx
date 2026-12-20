@@ -7,6 +7,7 @@ import {
   Tag,
   X,
 } from 'lucide-react';
+import { CodexIcon } from '../icons/CodexIcon';
 import { RobotIcon } from '../icons/RobotIcon';
 import { useI18n } from '../utils/i18n';
 
@@ -456,10 +457,7 @@ export function ApiCollectionModal({
                         checked={m.selected}
                         onChange={(e) => updateMember(acc.id, { selected: e.target.checked })}
                       />
-                      <RobotIcon
-                        kind={acc.platform === 'antigravity' ? 'antigravity' : 'codex'}
-                        size={15}
-                      />
+                      {acc.platform === 'antigravity' ? <RobotIcon size={15} /> : <CodexIcon size={15} />}
                       <span
                         style={{
                           fontWeight: 600,

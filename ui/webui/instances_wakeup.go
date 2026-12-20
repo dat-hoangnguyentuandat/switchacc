@@ -1,7 +1,9 @@
 package webui
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -13,6 +15,7 @@ import (
 	"time"
 
 	"switchacc/internal/core/storage"
+	agtel "switchacc/internal/engines/antigravity/telemetry"
 )
 
 type InstanceProfileDTO struct {
@@ -187,6 +190,21 @@ func (b *Backend) listInstances(platform string) []InstanceProfileDTO {
 	return out
 }
 
+func (b *Backend) newProfileDir(platform string) (string, error) {
+	base := b.agStoreDir
+	if platform == "codex" {
+		base = b.cxStoreDir
+	}
+	if platform != "codex" && platform != "antigravity" {
+		return "", errors.New("Nền tảng không hợp lệ")
+	}
+	parent := filepath.Join(filepath.Dir(base), "instances", platform)
+	if err := os.MkdirAll(parent, 0700); err != nil {
+		return "", err
+	}
+	return os.MkdirTemp(parent, "profile_")
+}
+
 func (b *Backend) handleInstances(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodGet {
 		platform := r.URL.Query().Get("platform")
@@ -237,13 +255,16 @@ func (b *Backend) handleInstances(w http.ResponseWriter, r *http.Request) {
 		}
 		dir := strings.TrimSpace(req.DataDir)
 		if dir == "" {
-			base := b.agStoreDir
-			if p == "codex" {
-				base = b.cxStoreDir
+			var err error
+			dir, err = b.newProfileDir(p)
+			if err != nil {
+				http.Error(w, err.Error(), 500)
+				return
 			}
-			dir = filepath.Join(filepath.Dir(base), "instances", p, fmt.Sprintf("profile_%d", time.Now().Unix()))
+		} else if err := os.MkdirAll(dir, 0700); err != nil {
+			http.Error(w, err.Error(), 500)
+			return
 		}
-		_ = os.MkdirAll(dir, 0o755)
 		item := InstanceProfileDTO{
 			ID:          fmt.Sprintf("%s-%d", p, time.Now().UnixNano()),
 			Platform:    p,
@@ -281,24 +302,35 @@ func (b *Backend) handleInstances(w http.ResponseWriter, r *http.Request) {
 		return
 
 	case "duplicate":
-		b.suite.mu.Lock()
-		for _, it := range b.suite.instances {
+		var copyOf *InstanceProfileDTO
+		for _, it := range b.listInstances(p) {
 			if it.ID == req.ID {
-				cp := it
-				cp.ID = fmt.Sprintf("%s-%d", p, time.Now().UnixNano())
-				cp.Name = it.Name + " (Bản sao)"
-				cp.IsDefault = false
-				cp.Running = false
-				cp.CreatedAt = time.Now().Local().Format("02/01/2006 15:04")
-				b.suite.instances = append(b.suite.instances, cp)
+				copyOf = &it
 				break
 			}
 		}
+		if copyOf == nil {
+			http.Error(w, "Không tìm thấy phiên bản", 404)
+			return
+		}
+		dir, err := b.newProfileDir(p)
+		if err != nil {
+			http.Error(w, err.Error(), 500)
+			return
+		}
+		cp := *copyOf
+		cp.ID = fmt.Sprintf("%s-%d", p, time.Now().UnixNano())
+		cp.DataDir = dir
+		cp.Name += " (Bản sao)"
+		cp.IsDefault = false
+		cp.Running = false
+		cp.CreatedAt = time.Now().Local().Format("02/01/2006 15:04")
+		b.suite.mu.Lock()
+		b.suite.instances = append(b.suite.instances, cp)
 		b.suite.saveInstancesLocked()
 		b.suite.mu.Unlock()
-		writeJSON(w, map[string]any{"ok": true, "items": b.listInstances(p), "message": "Đã nhân bản phiên bản"})
+		writeJSON(w, map[string]any{"ok": true, "items": b.listInstances(p), "message": "Đã nhân bản cấu hình với thư mục dữ liệu riêng"})
 		return
-
 	case "delete":
 		b.suite.mu.Lock()
 		kept := make([]InstanceProfileDTO, 0, len(b.suite.instances))
@@ -328,6 +360,40 @@ func (b *Backend) listWakeupTasks(platform string) []WakeupTaskDTO {
 		}
 	}
 	return out
+}
+
+// Refresh only the accounts selected for this task. Do not hold the store lock during I/O.
+func (b *Backend) refreshTask(ctx context.Context, task WakeupTaskDTO) error {
+	if len(task.Accounts) == 0 {
+		return errors.New("Nhiệm vụ chưa có tài khoản")
+	}
+	failed := 0
+	for _, email := range task.Accounts {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if task.Platform == "codex" {
+			if b.cxPool == nil {
+				return errors.New("Codex chưa sẵn sàng")
+			}
+			q, err := b.cxPool.PollAccount(ctx, email)
+			if err != nil || q == nil || q.IsError {
+				failed++
+			}
+		} else {
+			if b.agPool == nil {
+				return errors.New("Antigravity chưa sẵn sàng")
+			}
+			q, err := b.agPool.PollAccount(ctx, email)
+			if err != nil || q == nil || (q.Status != agtel.QuotaStatusHealthy && q.Status != agtel.QuotaStatusDepleted) {
+				failed++
+			}
+		}
+	}
+	if failed > 0 {
+		return fmt.Errorf("Không thể làm mới %d/%d tài khoản", failed, len(task.Accounts))
+	}
+	return nil
 }
 
 func (b *Backend) handleWakeupTasks(w http.ResponseWriter, r *http.Request) {
@@ -407,25 +473,6 @@ func (b *Backend) handleWakeupTasks(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, map[string]any{"ok": true, "items": b.listWakeupTasks(p)})
 		return
 
-	case "duplicate":
-		b.suite.mu.Lock()
-		for _, it := range b.suite.instances {
-			if it.ID == req.ID {
-				cp := it
-				cp.ID = fmt.Sprintf("%s-%d", p, time.Now().UnixNano())
-				cp.Name = it.Name + " (Bản sao)"
-				cp.IsDefault = false
-				cp.Running = false
-				cp.CreatedAt = time.Now().Local().Format("02/01/2006 15:04")
-				b.suite.instances = append(b.suite.instances, cp)
-				break
-			}
-		}
-		b.suite.saveInstancesLocked()
-		b.suite.mu.Unlock()
-		writeJSON(w, map[string]any{"ok": true, "items": b.listInstances(p), "message": "Đã nhân bản phiên bản"})
-		return
-
 	case "delete":
 		b.suite.mu.Lock()
 		kept := make([]WakeupTaskDTO, 0, len(b.suite.tasks))
@@ -441,30 +488,33 @@ func (b *Backend) handleWakeupTasks(w http.ResponseWriter, r *http.Request) {
 		return
 
 	case "run":
-		if p == "antigravity" && b.agPool != nil {
-			go func() { _, _ = b.agPool.PollAll(b.ctx) }()
-		}
-		if p == "codex" && b.cxPool != nil {
-			go func() { _ = b.cxPool.Run(b.ctx, cxtelRefreshManual(), nil) }()
-		}
-		now := time.Now().Local().Format("02/01/2006 15:04:05")
-		taskName := "Nhiệm vụ đánh thức"
-		b.suite.mu.Lock()
-		for i := range b.suite.tasks {
-			if b.suite.tasks[i].ID == req.ID {
-				b.suite.tasks[i].LastRunAt = now
-				b.suite.tasks[i].LastStatus = "Thành công"
-				taskName = b.suite.tasks[i].Name
+		var task WakeupTaskDTO
+		for _, t := range b.listWakeupTasks(p) {
+			if t.ID == req.ID {
+				task = t
 				break
 			}
 		}
-		b.suite.wkHist = append([]WakeupHistoryDTO{{
-			Timestamp: now,
-			Platform:  p,
-			TaskName:  taskName,
-			Status:    "Thành công",
-			Detail:    "Đã kích hoạt làm mới & đánh thức hạn mức",
-		}}, b.suite.wkHist...)
+		if task.ID == "" {
+			http.Error(w, "Không tìm thấy nhiệm vụ", http.StatusNotFound)
+			return
+		}
+		err := b.refreshTask(r.Context(), task)
+		status, detail := "Thành công", "Đã làm mới hạn mức"
+		if err != nil {
+			status = "Thất bại"
+			detail = err.Error()
+		}
+		now := time.Now().Local().Format("02/01/2006 15:04:05")
+		b.suite.mu.Lock()
+		for i := range b.suite.tasks {
+			if b.suite.tasks[i].ID == task.ID {
+				b.suite.tasks[i].LastRunAt = now
+				b.suite.tasks[i].LastStatus = status
+				break
+			}
+		}
+		b.suite.wkHist = append([]WakeupHistoryDTO{{Timestamp: now, Platform: p, TaskName: task.Name, Status: status, Detail: detail}}, b.suite.wkHist...)
 		if len(b.suite.wkHist) > 80 {
 			b.suite.wkHist = b.suite.wkHist[:80]
 		}
@@ -474,7 +524,7 @@ func (b *Backend) handleWakeupTasks(w http.ResponseWriter, r *http.Request) {
 		}
 		b.suite.saveTasksLocked()
 		b.suite.mu.Unlock()
-		writeJSON(w, map[string]any{"ok": true, "items": b.listWakeupTasks(p), "message": "Đã chạy nhiệm vụ đánh thức"})
+		writeJSON(w, map[string]any{"ok": err == nil, "items": b.listWakeupTasks(p), "message": detail})
 		return
 
 	case "update":
@@ -489,6 +539,12 @@ func (b *Backend) handleWakeupTasks(w http.ResponseWriter, r *http.Request) {
 				}
 				if req.IntervalMinutes > 0 {
 					b.suite.tasks[i].IntervalMinutes = req.IntervalMinutes
+				}
+				if req.Accounts != nil {
+					b.suite.tasks[i].Accounts = req.Accounts
+				}
+				if req.Model != "" {
+					b.suite.tasks[i].Model = req.Model
 				}
 				if strings.TrimSpace(req.Prompt) != "" {
 					b.suite.tasks[i].Prompt = strings.TrimSpace(req.Prompt)
