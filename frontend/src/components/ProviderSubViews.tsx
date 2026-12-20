@@ -431,7 +431,7 @@ export function PoolHealthModal({
   onClose,
 }: {
   title: string;
-  accounts: { email: string; tier: string; ok: boolean; error: string; pct5h: string; pctWeek: string }[];
+  accounts: { email: string; tier: string; id: string; disabled: boolean; error: string; pct5h: string; pctWeek: string }[];
   onClose: () => void;
 }) {
   const { tr } = useI18n();
@@ -450,15 +450,15 @@ export function PoolHealthModal({
         <div className="switchacc-modal-body" style={{ maxHeight: 400, overflowY: 'auto' }}>
           {accounts.length === 0 ? (
             <div style={{ textAlign: 'center', padding: 24, color: 'var(--text-muted)' }}>
-              {tr('Chưa có tài khoản trong pool.', 'No accounts in pool yet.', '账号池中暂无账号。')}
+              {tr('Chưa có tài khoản.', 'No accounts yet.', '暂无账号。')}
             </div>
           ) : (
             accounts.map((a) => (
-              <div key={a.email} className="switchacc-history-row">
+              <div key={a.id} className="switchacc-history-row">
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
                   <strong style={{ fontSize: 13 }}>{a.email}</strong>
-                  <span className={`switchacc-gw-status${a.ok ? ' is-running' : ''}`}>
-                    {a.ok ? tr('OK', 'OK', '正常') : tr('Cảnh báo', 'Warning', '警告')}
+                  <span className={`switchacc-gw-status${!a.disabled && !a.error ? ' is-running' : ''}`}>
+                    {a.disabled ? tr('Đã tắt', 'Disabled', '已停用') : a.error ? tr('Lỗi', 'Error', '错误') : tr('OK', 'OK', '正常')}
                   </span>
                 </div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, color: 'var(--text-secondary)', marginTop: 4 }}>

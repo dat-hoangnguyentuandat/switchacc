@@ -63,6 +63,7 @@ import {
 } from '../components/AccountModals';
 import {
   api,
+  type AccountPool,
   type AntigravityAccountDTO,
   type QuotaBucket,
   type SwitchHistoryEntryDTO,
@@ -74,6 +75,7 @@ interface AntigravityPageProps {
   accounts: AntigravityAccountDTO[];
   maskEmails: boolean;
   autoSwitch: boolean;
+  accountPool?: AccountPool | null;
   language: string;
   ideOnline: boolean;
   cliOnline: boolean;
@@ -156,6 +158,7 @@ export function AntigravityPage({
   accounts,
   maskEmails,
   autoSwitch,
+  accountPool,
   language,
   ideOnline,
   cliOnline,
@@ -299,6 +302,9 @@ export function AntigravityPage({
     });
   }, [accounts, search, filterTypes, selectedTags, sortBy, sortDir]);
 
+  const poolAccounts = useMemo(() => accountPool == null ? accounts :
+    accounts.filter((a) => Object.hasOwn(accountPool, a.email.trim().toLowerCase())), [accounts, accountPool]);
+
   const gwStats = useMemo(() => {
     const active = accounts.find((a) => a.isCurrent);
     let okCount = 0;
@@ -306,7 +312,7 @@ export function AntigravityPage({
     let proCount = 0;
     let freeCount = 0;
     let totalGemWeek = 0;
-    for (const a of accounts) {
+    for (const a of poolAccounts) {
       if (a.error || a.disabled) errCount++;
       else okCount++;
       if (tierClass(a.tier) === 'free') freeCount++;
@@ -324,9 +330,9 @@ export function AntigravityPage({
       okCount,
       errCount,
       left,
-      right: `${accounts.length} ${tr('Acc', 'Acc', '个账号')} · ${totalGemWeek}%`,
+      right: `${poolAccounts.length} ${tr('Acc', 'Acc', '个账号')} · ${totalGemWeek}%`,
     };
-  }, [accounts, maskEmails, tr]);
+  }, [accounts, poolAccounts, maskEmails, tr]);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
   const visiblePage = Math.min(currentPage, totalPages);
@@ -646,9 +652,7 @@ export function AntigravityPage({
   const gwEndpoint =
     agServerPort > 0
       ? `http://127.0.0.1:${agServerPort}`
-      : localEndpoint
-        ? `${localEndpoint}/api/ag`
-        : 'http://127.0.0.1';
+      : localEndpoint;
 
   return (
     <main className="main-content accounts-page antigravity-overview">
@@ -1083,6 +1087,7 @@ export function AntigravityPage({
               }
             }}
             onRefreshAll={() => void handleRefreshAll()}
+            refreshing={refreshingAll}
             onToggleAutoSwitch={onToggleAutoSwitch}
             onToast={onToast}
           />
@@ -1426,10 +1431,11 @@ export function AntigravityPage({
         <PoolHealthModal
           title={tr('Trạng thái pool Antigravity', 'Antigravity Pool Status', 'Antigravity 账号池状态')}
           onClose={() => setPoolHealthOpen(false)}
-          accounts={accounts.map((a) => ({
+          accounts={poolAccounts.map((a) => ({
             email: maskEmail(a.email, maskEmails),
             tier: (a.tier || 'FREE').toUpperCase(),
-            ok: !a.error && !a.disabled,
+            id: a.id,
+            disabled: a.disabled,
             error: a.error,
             pct5h: a.gemini5h.percentage == null ? '-' : `${Math.round(a.gemini5h.percentage)}%`,
             pctWeek: a.geminiWeekly.percentage == null ? '-' : `${Math.round(a.geminiWeekly.percentage)}%`,
@@ -1843,6 +1849,8 @@ export function AntigravityPage({
 
       {collectionOpen && (
         <ApiCollectionModal
+          accountPool={accountPool}
+          onReload={onReload}
           platform="antigravity"
           maskEmails={maskEmails}
           accounts={accounts.map((a) => ({

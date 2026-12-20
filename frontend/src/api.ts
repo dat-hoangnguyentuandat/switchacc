@@ -56,7 +56,11 @@ export interface SwitchHistoryEntryDTO {
   message: string;
 }
 
+export type AccountPool = Record<string, 'normal' | 'high' | 'low'>;
+
 export interface PreferencesDTO {
+  agPool?: AccountPool | null;
+  codexPool?: AccountPool | null;
   theme: 'dark' | 'light';
   language: 'vi' | 'en' | 'zh';
   maskEmails: boolean;
@@ -255,6 +259,8 @@ async function req<T>(url: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
+  saveAccountPool: (platform: 'antigravity' | 'codex', members: AccountPool) =>
+    req<{ ok: boolean }>('/api/account-pool', { method: 'POST', body: JSON.stringify({ platform, members }) }),
   getState: () => req<AppStateDTO>('/api/state'),
   updatePrefs: (patch: Partial<PreferencesDTO>) =>
     req<PreferencesDTO>('/api/preferences', { method: 'POST', body: JSON.stringify(patch) }),

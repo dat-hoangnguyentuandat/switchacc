@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import { CodexIcon } from '../icons/CodexIcon';
 import { RobotIcon } from '../icons/RobotIcon';
+import { api, type AccountPool } from '../api';
 import { useI18n } from '../utils/i18n';
 
 export interface ApiCollectionAccountItem {
@@ -73,6 +74,8 @@ function maskEmail(email: string, mask: boolean): string {
 }
 
 interface ApiCollectionModalProps {
+  accountPool?: AccountPool | null;
+  onReload: () => Promise<void>;
   platform: 'antigravity' | 'codex';
   accounts: ApiCollectionAccountItem[];
   maskEmails: boolean;
@@ -81,6 +84,8 @@ interface ApiCollectionModalProps {
 }
 
 export function ApiCollectionModal({
+  accountPool,
+  onReload,
   platform,
   accounts,
   maskEmails,
@@ -88,12 +93,21 @@ export function ApiCollectionModal({
   onSaved,
 }: ApiCollectionModalProps) {
   const { tr } = useI18n();
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState('');
   const storageKey = `switchacc.apiCollection.${platform}`;
   const [cfg, setCfg] = useState<StoredCollectionConfig>(() => {
     const loaded = loadCollectionConfig(storageKey);
     const nextMembers = { ...loaded.members };
     for (const acc of accounts) {
-      if (!nextMembers[acc.id]) {
+      if (accountPool != null) {
+        const key = acc.email.trim().toLowerCase();
+        nextMembers[acc.id] = {
+          selected: Object.hasOwn(accountPool, key),
+          priority: accountPool[key] ?? 'normal',
+          imageMode: nextMembers[acc.id]?.imageMode ?? 'default',
+        };
+      } else if (!nextMembers[acc.id]) {
         nextMembers[acc.id] = {
           selected: !acc.disabled,
           priority: 'normal',
@@ -195,15 +209,25 @@ export function ApiCollectionModal({
     );
   }, [accounts, tr]);
 
-  const handleSave = () => {
-    try {
-      localStorage.setItem(storageKey, JSON.stringify(cfg));
-    } catch {
-      // ignore storage quota errors
+  const handleSave = async () => {
+    if (saving) return;
+    setSaving(true);
+    setSaveError('');
+    const members: AccountPool = {};
+    for (const account of accounts) {
+      const member = cfg.members[account.id];
+      if (member?.selected) members[account.email.trim().toLowerCase()] = member.priority;
     }
-    const selectedCount = accounts.filter((a) => cfg.members[a.id]?.selected).length;
-    onSaved(selectedCount);
-    onClose();
+    try {
+      await api.saveAccountPool(platform, members);
+      await onReload();
+      onSaved(Object.keys(members).length);
+      onClose();
+    } catch (err) {
+      setSaveError(err instanceof Error ? err.message : tr('Không thể lưu', 'Save failed', '保存失败'));
+    } finally {
+      setSaving(false);
+    }
   };
 
   const pctBadgeStyle = (v: number | null) => {
@@ -276,7 +300,7 @@ export function ApiCollectionModal({
             <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
               <input
                 type="checkbox"
-                checked={cfg.stickyEnabled}
+                disabled checked={cfg.stickyEnabled}
                 onChange={(e) => setCfg((p) => ({ ...p, stickyEnabled: e.target.checked }))}
               />
               <span>{tr('Gắn phiên', 'Sticky Session', '会话粘滞')}</span>
@@ -287,7 +311,7 @@ export function ApiCollectionModal({
               max={86400}
               className="switchacc-input"
               style={{ width: 76, height: 30, padding: '0 8px' }}
-              value={cfg.stickySeconds}
+              disabled value={cfg.stickySeconds}
               onChange={(e) =>
                 setCfg((p) => ({ ...p, stickySeconds: Math.max(60, Number(e.target.value) || 3600) }))
               }
@@ -300,7 +324,7 @@ export function ApiCollectionModal({
             <select
               className="switchacc-toolbar-select"
               style={{ height: 30 }}
-              value={cfg.notifyMode}
+              disabled value={cfg.notifyMode}
               onChange={(e) => setCfg((p) => ({ ...p, notifyMode: e.target.value as any }))}
             >
               <option value="notify">{tr('Nhắc nhở', 'Notify', '提醒')}</option>
@@ -311,7 +335,7 @@ export function ApiCollectionModal({
             <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, cursor: 'pointer', marginLeft: 4 }}>
               <input
                 type="checkbox"
-                checked={cfg.mapSessionId}
+                disabled checked={cfg.mapSessionId}
                 onChange={(e) => setCfg((p) => ({ ...p, mapSessionId: e.target.checked }))}
               />
               <span>{tr('Ánh xạ ID phiên', 'Map Session ID', '映射会话 ID')}</span>
@@ -320,7 +344,7 @@ export function ApiCollectionModal({
             <select
               className="switchacc-toolbar-select"
               style={{ height: 30, maxWidth: 195 }}
-              value={cfg.strategy}
+              disabled value={cfg.strategy}
               onChange={(e) => setCfg((p) => ({ ...p, strategy: e.target.value as any }))}
             >
               <option value="auto">{tr('Tự động (khuyến nghị)', 'Auto (Recommended)', '自动（推荐）')}</option>
@@ -494,7 +518,7 @@ export function ApiCollectionModal({
                       <select
                         className="switchacc-toolbar-select"
                         style={{ height: 28, fontSize: 11.5 }}
-                        value={m.imageMode}
+                        disabled value={m.imageMode}
                         onChange={(e) => updateMember(acc.id, { imageMode: e.target.value as any })}
                       >
                         <option value="default">{tr('Mặc định', 'Default', '默认')}</option>
@@ -535,10 +559,11 @@ export function ApiCollectionModal({
         </div>
 
         <div className="switchacc-modal-footer">
+          {saveError && <span role="alert" style={{ color: 'var(--danger)' }}>{saveError}</span>}
           <button type="button" className="btn btn-secondary" onClick={onClose}>
             {tr('Hủy', 'Cancel', '取消')}
           </button>
-          <button type="button" className="btn btn-primary" onClick={handleSave}>
+          <button type="button" className="btn btn-primary" disabled={saving} onClick={handleSave}>
             {tr('Lưu bộ', 'Save Collection', '保存集合')}
           </button>
         </div>

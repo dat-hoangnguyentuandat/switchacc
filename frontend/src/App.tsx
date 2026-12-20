@@ -179,6 +179,7 @@ export function App() {
           accounts={state.antigravity}
           maskEmails={state.preferences.maskEmails}
           autoSwitch={state.preferences.agAutoSwitch}
+          accountPool={state.preferences.agPool}
           language={state.preferences.language}
           ideOnline={state.ideOnline}
           cliOnline={state.cliOnline}
@@ -200,6 +201,7 @@ export function App() {
           accounts={state.codex}
           maskEmails={state.preferences.maskEmails}
           autoSwitch={state.preferences.codexAutoSwitch}
+          accountPool={state.preferences.codexPool}
           language={state.preferences.language}
           desktopOnline={state.codexDesktopOnline}
           cliOnline={state.codexCliOnline}

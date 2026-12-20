@@ -61,6 +61,7 @@ import {
 } from '../components/AccountModals';
 import {
   api,
+  type AccountPool,
   type CodexAccountDTO,
   type QuotaBucket,
   type SwitchHistoryEntryDTO,
@@ -72,6 +73,7 @@ interface CodexPageProps {
   accounts: CodexAccountDTO[];
   maskEmails: boolean;
   autoSwitch: boolean;
+  accountPool?: AccountPool | null;
   language: string;
   desktopOnline: boolean;
   cliOnline: boolean;
@@ -147,6 +149,7 @@ export function CodexPage({
   accounts,
   maskEmails,
   autoSwitch,
+  accountPool,
   language,
   desktopOnline,
   cliOnline,
@@ -282,6 +285,9 @@ export function CodexPage({
     });
   }, [accounts, search, filterPlans, selectedTags, sortBy, sortDir]);
 
+  const poolAccounts = useMemo(() => accountPool == null ? accounts :
+    accounts.filter((a) => Object.hasOwn(accountPool, a.email.trim().toLowerCase())), [accounts, accountPool]);
+
   const gwStats = useMemo(() => {
     const active = accounts.find((a) => a.isCurrent);
     let okCount = 0;
@@ -289,7 +295,7 @@ export function CodexPage({
     let paidCount = 0;
     let freeCount = 0;
     let totalWeek = 0;
-    for (const a of accounts) {
+    for (const a of poolAccounts) {
       if (a.error || a.disabled) errCount++;
       else okCount++;
       if (planBadgeClass(a.plan) === 'free') freeCount++;
@@ -307,9 +313,9 @@ export function CodexPage({
       okCount,
       errCount,
       left,
-      right: `${accounts.length} ${tr('Tuần', 'Week', '每周')} ${totalWeek}%`,
+      right: `${poolAccounts.length} ${tr('Tuần', 'Week', '每周')} ${totalWeek}%`,
     };
-  }, [accounts, maskEmails, tr]);
+  }, [accounts, poolAccounts, maskEmails, tr]);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
   const visiblePage = Math.min(currentPage, totalPages);
@@ -925,13 +931,9 @@ export function CodexPage({
           <ProviderGatewayCard
             title={tr('Dịch vụ API', 'API Service', 'API 服务')}
             badgeText={tr('Cổng chung', 'Gateway', '公共网关')}
-            running={accounts.length > 0 || desktopOnline || cliOnline}
-            runningLabel={
-              accounts.length > 0
-                ? tr('Đang chạy', 'Running', '运行中')
-                : tr('Sẵn sàng', 'Ready', '就绪')
-            }
-            endpoint={localEndpoint ? `${localEndpoint}/api/codex` : 'http://127.0.0.1'}
+            running={desktopOnline || cliOnline}
+            runningLabel={desktopOnline || cliOnline ? tr('Đang chạy', 'Running', '运行中') : tr('Chờ phiên', 'Waiting', '等待会话')}
+            endpoint={localEndpoint}
             endpointScope={tr('Cục bộ', 'Local', '本地')}
             keyLabel={tr('Phiên đang dùng', 'Active Session', '当前会话')}
             keyValue={gwStats.activeEmail}
@@ -965,6 +967,7 @@ export function CodexPage({
               }
             }}
             onRefreshAll={() => void handleRefreshAll()}
+            refreshing={refreshingAll}
             onToggleAutoSwitch={onToggleAutoSwitch}
             onToast={onToast}
           />
@@ -1181,10 +1184,11 @@ export function CodexPage({
         <PoolHealthModal
           title={tr('Trạng thái pool Codex', 'Codex Pool Status', 'Codex 账号池状态')}
           onClose={() => setPoolHealthOpen(false)}
-          accounts={accounts.map((a) => ({
+          accounts={poolAccounts.map((a) => ({
             email: maskEmail(a.email, maskEmails),
             tier: (a.plan || 'FREE').toUpperCase(),
-            ok: !a.error && !a.disabled,
+            id: a.id,
+            disabled: a.disabled,
             error: a.error,
             pct5h: a.quota5h.percentage == null ? '-' : `${Math.round(a.quota5h.percentage)}%`,
             pctWeek: a.quotaWeekly.percentage == null ? '-' : `${Math.round(a.quotaWeekly.percentage)}%`,
@@ -1431,6 +1435,8 @@ export function CodexPage({
 
       {collectionOpen && (
         <ApiCollectionModal
+          accountPool={accountPool}
+          onReload={onReload}
           platform="codex"
           maskEmails={maskEmails}
           accounts={accounts.map((a) => ({

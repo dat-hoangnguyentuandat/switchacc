@@ -38,6 +38,7 @@ interface ProviderGatewayCardProps {
   onOpenFolder: () => void;
   onOpenPoolPanel: () => void;
   onOpenDetails: () => void;
+  refreshing: boolean;
   onRefreshAll: () => void;
   onSyncLocal: () => void;
   onLaunchApp: () => void;
@@ -68,6 +69,7 @@ export function ProviderGatewayCard({
   onOpenPoolPanel,
   onOpenDetails,
   onRefreshAll,
+  refreshing,
   onSyncLocal,
   onLaunchApp,
   onToggleAutoSwitch,
@@ -76,14 +78,6 @@ export function ProviderGatewayCard({
   const { tr } = useI18n();
   const [showKey, setShowKey] = useState(false);
   const [copiedField, setCopiedField] = useState<'ep' | 'key' | null>(null);
-  const [spinning, setSpinning] = useState(false);
-
-  const handleRefreshClick = () => {
-    setSpinning(true);
-    onRefreshAll();
-    window.setTimeout(() => setSpinning(false), 900);
-  };
-
   const copyText = (field: 'ep' | 'key', val: string) => {
     if (!val) return;
     void navigator.clipboard?.writeText(val).then(() => {
@@ -180,7 +174,7 @@ export function ProviderGatewayCard({
           {tr('Trạng thái tài khoản', 'Account Status', '账号状态')}
         </span>
         <span className={`switchacc-gw-health-val${errCount > 0 ? ' has-warn' : ''}`}>
-          {errCount > 0
+          {okCount + errCount === 0 ? tr('Trống', 'Empty', '空') : errCount > 0
             ? tr(
                 `${okCount} OK / ${errCount} cảnh báo`,
                 `${okCount} OK / ${errCount} warning`,
@@ -239,11 +233,11 @@ export function ProviderGatewayCard({
           <button
             type="button"
             className="card-action-btn"
-            onClick={handleRefreshClick}
-            disabled={spinning}
+            onClick={onRefreshAll}
+            disabled={refreshing}
             title={tr('Làm mới hạn mức toàn pool', 'Refresh quota for entire pool', '刷新全池配额')}
           >
-            <RefreshCw size={14} className={spinning ? 'loading-spinner' : ''} />
+            <RefreshCw size={14} className={refreshing ? 'loading-spinner' : ''} />
           </button>
           <button
             type="button"
