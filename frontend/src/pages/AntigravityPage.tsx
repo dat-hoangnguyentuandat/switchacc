@@ -36,6 +36,7 @@ import {
   SlidersHorizontal,
   Lock,
   ExternalLink,
+  Terminal,
 } from 'lucide-react';
 import { RobotIcon } from '../icons/RobotIcon';
 import { ProviderGatewayCard } from '../components/ProviderGatewayCard';
@@ -379,6 +380,22 @@ export function AntigravityPage({
       onToast(res.message || tr(`Đã chuyển sang ${email}`, `Switched to ${email}`, `已切换到 ${email}`));
     } catch (e: any) {
       onToast(`${tr('Chuyển thất bại', 'Switch failed', '切换失败')}: ${e?.message || e}`);
+    } finally {
+      setBusyEmail(null);
+    }
+  };
+
+  const handleQuickLaunchCLI = async (acc: AGAccountDTO) => {
+    setBusyEmail(acc.email);
+    try {
+      if (!acc.isCurrent) {
+        await api.agSwitch(acc.email);
+        await onReload();
+      }
+      const res = await api.openTerminal('ag');
+      onToast(res.message || tr('Đã mở Antigravity CLI', 'Opened Antigravity CLI', '已打开 Antigravity CLI'));
+    } catch (e: any) {
+      onToast(`${tr('Không thể mở CLI', 'Could not launch CLI', '无法启动 CLI')}: ${e?.message || e}`);
     } finally {
       setBusyEmail(null);
     }
@@ -1352,6 +1369,19 @@ export function AntigravityPage({
                       }
                     >
                       <Play size={14} />
+                    </button>
+                    <button
+                      type="button"
+                      className="card-action-btn"
+                      onClick={() => void handleQuickLaunchCLI(acc)}
+                      disabled={isBusy}
+                      title={
+                        acc.isCurrent
+                          ? tr('Khởi chạy CLI nhanh', 'Quick launch CLI', '快速启动 CLI')
+                          : tr('Chuyển sang & mở CLI nhanh', 'Switch to & quick launch CLI', '切换并快速启动 CLI')
+                      }
+                    >
+                      <Terminal size={14} />
                     </button>
                     <button
                       type="button"

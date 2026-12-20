@@ -2,8 +2,6 @@ import { useState } from 'react';
 import {
   Copy,
   Check,
-  Eye,
-  EyeOff,
   FolderPlus,
   Terminal,
   Database,
@@ -22,8 +20,8 @@ interface ProviderGatewayCardProps {
   badgeText: string;
   running: boolean;
   runningLabel: string;
-  endpoint: string;
-  endpointScope: string;
+  endpoint?: string;
+  endpointScope?: string;
   keyLabel: string;
   keyValue: string;
   subLabel: string;
@@ -32,7 +30,7 @@ interface ProviderGatewayCardProps {
   poolSummaryRight: string;
   okCount: number;
   errCount: number;
-  scopeNote: string;
+  scopeNote?: string;
   autoSwitch: boolean;
   onAddAccount: () => void;
   onOpenFolder: () => void;
@@ -52,8 +50,6 @@ export function ProviderGatewayCard({
   badgeText,
   running,
   runningLabel,
-  endpoint,
-  endpointScope,
   keyLabel,
   keyValue,
   subLabel,
@@ -62,7 +58,6 @@ export function ProviderGatewayCard({
   poolSummaryRight,
   okCount,
   errCount,
-  scopeNote,
   autoSwitch,
   onAddAccount,
   onOpenFolder,
@@ -76,9 +71,8 @@ export function ProviderGatewayCard({
   onToast,
 }: ProviderGatewayCardProps) {
   const { tr } = useI18n();
-  const [showKey, setShowKey] = useState(false);
-  const [copiedField, setCopiedField] = useState<'ep' | 'key' | null>(null);
-  const copyText = (field: 'ep' | 'key', val: string) => {
+  const [copiedField, setCopiedField] = useState<'key' | null>(null);
+  const copyText = (field: 'key', val: string) => {
     if (!val) return;
     void navigator.clipboard?.writeText(val).then(() => {
       setCopiedField(field);
@@ -86,9 +80,6 @@ export function ProviderGatewayCard({
       window.setTimeout(() => setCopiedField((prev) => (prev === field ? null : prev)), 1600);
     });
   };
-
-  const maskedKey =
-    keyValue.length > 10 ? `${keyValue.slice(0, 10)}••••••••` : keyValue || '-';
 
   return (
     <div className="account-card current switchacc-gateway-card">
@@ -107,31 +98,15 @@ export function ProviderGatewayCard({
 
       <div className="switchacc-gw-rows">
         <div className="switchacc-gw-row">
-          <span className="switchacc-gw-scope-pill">{endpointScope}</span>
-          <span className="switchacc-gw-mono" title={endpoint}>
-            {endpoint}
-          </span>
-          <button
-            type="button"
-            className="switchacc-gw-mini-btn"
-            onClick={() => copyText('ep', endpoint)}
-            title={tr('Sao chép địa chỉ', 'Copy address', '复制地址')}
-          >
-            {copiedField === 'ep' ? <Check size={13} /> : <Copy size={13} />}
-          </button>
+          <span className="switchacc-gw-key-label">URL:</span>
+          <span className="switchacc-gw-mono">Local</span>
         </div>
 
         <div className="switchacc-gw-row">
           <span className="switchacc-gw-key-label">{keyLabel}</span>
-          <span className="switchacc-gw-mono">{showKey ? keyValue : maskedKey}</span>
-          <button
-            type="button"
-            className="switchacc-gw-mini-btn"
-            onClick={() => setShowKey((s) => !s)}
-            title={showKey ? tr('Ẩn', 'Hide', '隐藏') : tr('Hiện', 'Show', '显示')}
-          >
-            {showKey ? <EyeOff size={13} /> : <Eye size={13} />}
-          </button>
+          <span className="switchacc-gw-mono" title={keyValue || '-'}>
+            {keyValue || '-'}
+          </span>
           <button
             type="button"
             className="switchacc-gw-mini-btn"
@@ -181,13 +156,6 @@ export function ProviderGatewayCard({
                 `${okCount} OK / ${errCount} 警告`,
               )
             : tr(`Tất cả OK ${okCount}`, `All OK ${okCount}`, `全部 OK ${okCount}`)}
-        </span>
-      </div>
-
-      <div className="switchacc-gw-scope-footer">
-        <span className="switchacc-gw-scope-note">{scopeNote}</span>
-        <span className={`switchacc-gw-mode-tag${autoSwitch ? ' on' : ''}`}>
-          {autoSwitch ? 'Auto-Switch' : tr('Chuẩn', 'Standard', '标准')}
         </span>
       </div>
 

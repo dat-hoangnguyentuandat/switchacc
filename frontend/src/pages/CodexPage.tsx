@@ -34,6 +34,7 @@ import {
   ShieldCheck,
   Server,
   Check,
+  Terminal,
 } from 'lucide-react';
 import { CodexIcon } from '../icons/CodexIcon';
 import { ProviderGatewayCard } from '../components/ProviderGatewayCard';
@@ -361,6 +362,22 @@ export function CodexPage({
       onToast(res.message || tr(`Đã chuyển sang ${acc.email}`, `Switched to ${acc.email}`, `已切换到 ${acc.email}`));
     } catch (e: any) {
       onToast(`${tr('Chuyển thất bại', 'Switch failed', '切换失败')}: ${e?.message || e}`);
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleQuickLaunchCLI = async (acc: CodexAccountDTO) => {
+    setBusyId(acc.id);
+    try {
+      if (!acc.isCurrent) {
+        await api.codexSwitch(acc.id);
+        await onReload();
+      }
+      const res = await api.openTerminal('codex');
+      onToast(res.message || tr('Đã mở Codex CLI', 'Opened Codex CLI', '已打开 Codex CLI'));
+    } catch (e: any) {
+      onToast(`${tr('Không thể mở CLI', 'Could not launch CLI', '无法启动 CLI')}: ${e?.message || e}`);
     } finally {
       setBusyId(null);
     }
@@ -1109,6 +1126,19 @@ export function CodexPage({
                       }
                     >
                       <Play size={14} />
+                    </button>
+                    <button
+                      type="button"
+                      className="card-action-btn"
+                      onClick={() => void handleQuickLaunchCLI(acc)}
+                      disabled={isBusy}
+                      title={
+                        acc.isCurrent
+                          ? tr('Khởi chạy CLI nhanh', 'Quick launch CLI', '快速启动 CLI')
+                          : tr('Chuyển sang & mở CLI nhanh', 'Switch to & quick launch CLI', '切换并快速启动 CLI')
+                      }
+                    >
+                      <Terminal size={14} />
                     </button>
                     <button
                       type="button"
