@@ -1055,24 +1055,44 @@ func (b *Backend) handleUpdatePrefs(w http.ResponseWriter, r *http.Request) {
 // --- Antigravity endpoints ---
 
 func (b *Backend) handleAGRefreshAll(w http.ResponseWriter, _ *http.Request) {
-	if b.agPool != nil {
-		go func() {
-			_, _ = b.agPool.PollAll(b.ctx)
-		}()
+	if b.agPool == nil {
+		http.Error(w, "Antigravity telemetry pool chưa sẵn sàng", http.StatusServiceUnavailable)
+		return
 	}
-	writeJSON(w, map[string]any{"ok": true, "message": "Đã kích hoạt làm mới hạn mức Antigravity"})
+	ctx, cancel := context.WithTimeout(b.ctx, 45*time.Second)
+	defer cancel()
+	results, err := b.agPool.PollAll(ctx)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, map[string]any{
+		"ok":      true,
+		"count":   len(results),
+		"message": fmt.Sprintf("Đã làm mới hạn mức %d tài khoản Antigravity", len(results)),
+	})
 }
 
 func (b *Backend) handleAGRefreshOne(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Email string `json:"email"`
 	}
-	_ = json.NewDecoder(r.Body).Decode(&req)
-	if b.agPool != nil {
-		if _, err := b.agPool.PollAccount(b.ctx, req.Email); err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
-		}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || strings.TrimSpace(req.Email) == "" {
+		http.Error(w, "missing email", http.StatusBadRequest)
+		return
+	}
+	if b.agPool == nil {
+		http.Error(w, "Antigravity telemetry pool chưa sẵn sàng", http.StatusServiceUnavailable)
+		return
+	}
+	ctx, cancel := context.WithTimeout(b.ctx, 30*time.Second)
+	defer cancel()
+	if _, err := b.agPool.PollAccount(ctx, req.Email); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	if b.agCache != nil {
+		_ = b.agCache.SaveToDisk()
 	}
 	writeJSON(w, map[string]any{"ok": true, "message": fmt.Sprintf("Đã làm mới %s", req.Email)})
 }
@@ -1244,28 +1264,60 @@ func (b *Backend) handleAGImportToken(w http.ResponseWriter, r *http.Request) {
 // --- Codex endpoints ---
 
 func (b *Backend) handleCodexRefreshAll(w http.ResponseWriter, _ *http.Request) {
-	if b.cxCoord != nil {
-		b.cxCoord.RequestBatch(cxtel.RefreshSourceManual)
-	} else if b.cxPool != nil {
-		go func() {
-			_ = b.cxPool.Run(b.ctx, cxtel.RefreshRequest{Source: cxtel.RefreshSourceManual}, nil)
-		}()
+	if b.cxPool == nil {
+		http.Error(w, "Codex telemetry pool chưa sẵn sàng", http.StatusServiceUnavailable)
+		return
 	}
-	writeJSON(w, map[string]any{"ok": true, "message": "Đã kích hoạt làm mới hạn mức Codex"})
+	ctx, cancel := context.WithTimeout(b.ctx, 45*time.Second)
+	defer cancel()
+	res := b.cxPool.Run(ctx, cxtel.RefreshRequest{Source: cxtel.RefreshSourceManual}, nil)
+	if b.cxMgr != nil {
+		if cards, cerr := b.cxMgr.ListCards(); cerr == nil {
+			b.mu.Lock()
+			b.cxCards = cards
+			b.mu.Unlock()
+			if b.cxAutoCtrl != nil && b.cxCache != nil {
+				for _, c := range cards {
+					if c != nil {
+						if q, ok := b.cxCache.Get(c.Email); ok && q != nil {
+							b.cxAutoCtrl.OnTelemetryUpdate(c.Email, q)
+						}
+					}
+				}
+			}
+		}
+	}
+	writeJSON(w, map[string]any{
+		"ok":      true,
+		"count":   len(res.Accounts),
+		"message": fmt.Sprintf("Đã làm mới hạn mức %d tài khoản Codex", len(res.Accounts)),
+	})
 }
 
 func (b *Backend) handleCodexRefreshOne(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		ID string `json:"id"`
 	}
-	_ = json.NewDecoder(r.Body).Decode(&req)
-	if b.cxCoord != nil {
-		b.cxCoord.RequestSingle(req.ID)
-	} else if b.cxPool != nil {
-		if _, err := b.cxPool.PollAccount(b.ctx, req.ID); err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
-		}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || strings.TrimSpace(req.ID) == "" {
+		http.Error(w, "missing id", http.StatusBadRequest)
+		return
+	}
+	if b.cxPool == nil {
+		http.Error(w, "Codex telemetry pool chưa sẵn sàng", http.StatusServiceUnavailable)
+		return
+	}
+	ctx, cancel := context.WithTimeout(b.ctx, 30*time.Second)
+	defer cancel()
+	data, err := b.cxPool.PollAccount(ctx, req.ID)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	if b.cxCache != nil {
+		_ = b.cxCache.SaveToDisk()
+	}
+	if b.cxAutoCtrl != nil && data != nil {
+		b.cxAutoCtrl.OnTelemetryUpdate(req.ID, data)
 	}
 	writeJSON(w, map[string]any{"ok": true, "message": fmt.Sprintf("Đã làm mới %s", req.ID)})
 }
