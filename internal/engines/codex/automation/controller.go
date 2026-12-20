@@ -10,6 +10,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"switchacc/internal/core/preferences"
 	"switchacc/internal/engines/codex/broker"
 	"switchacc/internal/engines/codex/ipc"
 	"switchacc/internal/engines/codex/model"
@@ -137,6 +138,7 @@ type ControllerConfig struct {
 }
 
 type AutomationController struct {
+	AccountPool      func() preferences.AccountPool
 	enabled          atomic.Bool
 	isSwitching      atomic.Bool
 	evaluating       atomic.Bool
@@ -443,6 +445,9 @@ func (c *AutomationController) buildCandidateEmails() ([]string, error) {
 
 	eligible, _ := FilterEligibleCandidates(cands, activeEmail)
 	sorted := SortCandidates(eligible)
+	if c.AccountPool != nil {
+		sorted = preferences.SelectPool(c.AccountPool(), sorted, func(a CandidateAccount) string { return a.Email })
+	}
 	out := make([]string, 0, len(sorted))
 	for _, s := range sorted {
 		out = append(out, s.Email)

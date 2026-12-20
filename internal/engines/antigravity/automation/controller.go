@@ -7,6 +7,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"switchacc/internal/core/preferences"
 	"switchacc/internal/engines/antigravity/connector"
 	"switchacc/internal/engines/antigravity/manager"
 	"switchacc/internal/engines/antigravity/reloader"
@@ -15,6 +16,7 @@ import (
 
 // AutomationController orchestrates proactive quota monitoring, reactive error recovery, and automated account switching.
 type AutomationController struct {
+	AccountPool       func() preferences.AccountPool
 	enabled           atomic.Bool
 	isSwitching       atomic.Bool
 	statusChan        chan StatusEvent

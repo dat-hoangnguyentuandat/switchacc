@@ -14,15 +14,17 @@ import (
 
 const DefaultPreferencesPath = "logs/ui_preferences.json"
 
-// UIPreferences matches the exact Go RTTI layout at 0x1420eee60 (64 bytes).
+// UIPreferences stores local UI and automation settings.
 type UIPreferences struct {
-	Theme           string `json:"theme"`
-	MaskAccounts    bool   `json:"mask_accounts"`
-	AutoSwitch      *bool  `json:"auto_switch,omitempty"`
-	CodexAutoSwitch *bool  `json:"codex_auto_switch,omitempty"`
-	AlwaysOnTop     *bool  `json:"always_on_top,omitempty"`
-	Language        string `json:"language,omitempty"`
-	DefaultTerminal string `json:"default_terminal,omitempty"`
+	AGPool          AccountPool `json:"ag_pool"`
+	CodexPool       AccountPool `json:"codex_pool"`
+	Theme           string      `json:"theme"`
+	MaskAccounts    bool        `json:"mask_accounts"`
+	AutoSwitch      *bool       `json:"auto_switch,omitempty"`
+	CodexAutoSwitch *bool       `json:"codex_auto_switch,omitempty"`
+	AlwaysOnTop     *bool       `json:"always_on_top,omitempty"`
+	Language        string      `json:"language,omitempty"`
+	DefaultTerminal string      `json:"default_terminal,omitempty"`
 }
 
 func (p *UIPreferences) GetDefaultTerminal() string {

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"switchacc/internal/core/preferences"
 	"switchacc/internal/engines/antigravity/manager"
 	"switchacc/internal/engines/antigravity/telemetry"
 )
@@ -84,14 +85,21 @@ func (c *AutomationController) triggerSwitch(ctx context.Context, decision *Swit
 			))
 		}
 
+		var pool preferences.AccountPool
+		if c.AccountPool != nil {
+			pool = c.AccountPool()
+		}
+		email := func(a CandidateAccount) string { return a.Email }
+		candidates = preferences.SelectPool(pool, candidates, email)
 		eligible, exclusions := FilterEligibleCandidatesWithTokens(candidates, activeEmail, decision.CoActiveModels)
+		SortCandidatesBurnDownWithTier(eligible)
+		eligible = preferences.SelectPool(pool, eligible, email)
 		if len(eligible) == 0 {
 			backupOnCount := countUsableOnTokenBackups(candidates, activeEmail)
 			c.enterStandbyWait(activeEmail, modelID, backupOnCount, exclusions)
 			return nil
 		}
 
-		SortCandidatesBurnDownWithTier(eligible)
 		target := eligible[0]
 
 		c.EmitStatus(StatusSwitching, fmt.Sprintf("Auto-switching from %s to %s (%s)", activeEmail, target.Email, decision.Reason), decision)

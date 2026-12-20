@@ -107,13 +107,15 @@ type CodexAccountDTO struct {
 }
 
 type PreferencesDTO struct {
-	Theme           string `json:"theme"`
-	Language        string `json:"language"`
-	MaskEmails      bool   `json:"maskEmails"`
-	AlwaysOnTop     bool   `json:"alwaysOnTop"`
-	AGAutoSwitch    bool   `json:"agAutoSwitch"`
-	CodexAutoSwitch bool   `json:"codexAutoSwitch"`
-	DefaultTerminal string `json:"defaultTerminal"`
+	AGPool          preferences.AccountPool `json:"agPool"`
+	CodexPool       preferences.AccountPool `json:"codexPool"`
+	Theme           string                  `json:"theme"`
+	Language        string                  `json:"language"`
+	MaskEmails      bool                    `json:"maskEmails"`
+	AlwaysOnTop     bool                    `json:"alwaysOnTop"`
+	AGAutoSwitch    bool                    `json:"agAutoSwitch"`
+	CodexAutoSwitch bool                    `json:"codexAutoSwitch"`
+	DefaultTerminal string                  `json:"defaultTerminal"`
 }
 
 type SoftwareRoomItemDTO struct {
@@ -266,6 +268,11 @@ func (b *Backend) initEngines() {
 		}
 		loop := agtel.NewAutoTelemetryLoop(pool, 60*time.Second)
 		autoCtrl := agauto.NewAutomationController(mgr, pool, cache)
+		autoCtrl.AccountPool = func() preferences.AccountPool {
+			b.mu.RLock()
+			defer b.mu.RUnlock()
+			return b.prefs.AGPool
+		}
 		autoCtrl.SetEnabled(b.prefs.IsAutoSwitchEnabled())
 		autoCtrl.SetQuotaRefresh(loop.TriggerNow)
 
@@ -380,6 +387,11 @@ func (b *Backend) initEngines() {
 			Broker:          brokerClient,
 			TimelineDir:     filepath.Join(storage.ResolveLogsDir(), "codex_timeline"),
 		})
+		autoCtrl.AccountPool = func() preferences.AccountPool {
+			b.mu.RLock()
+			defer b.mu.RUnlock()
+			return b.prefs.CodexPool
+		}
 		autoCtrl.SetEnabled(b.prefs.IsCodexAutoSwitchEnabled())
 
 		coord := cxtel.NewRefreshCoordinator(pool, cxtel.CoordinatorOptions{
@@ -468,6 +480,7 @@ func (b *Backend) StartHTTP() (string, error) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/state", b.handleGetState)
 	mux.HandleFunc("/api/preferences", b.handleUpdatePrefs)
+	mux.HandleFunc("POST /api/account-pool", b.handleAccountPool)
 
 	mux.HandleFunc("/api/ag/refresh-all", b.handleAGRefreshAll)
 	mux.HandleFunc("/api/ag/refresh", b.handleAGRefreshOne)
@@ -624,6 +637,7 @@ func (b *Backend) prefsDTO() PreferencesDTO {
 	defer b.mu.RUnlock()
 	alwaysTop := b.prefs.AlwaysOnTop != nil && *b.prefs.AlwaysOnTop
 	return PreferencesDTO{
+		AGPool: b.prefs.AGPool, CodexPool: b.prefs.CodexPool,
 		Theme:           b.prefs.Theme,
 		Language:        b.prefs.Language,
 		MaskEmails:      b.prefs.MaskAccounts,
@@ -960,6 +974,40 @@ func (b *Backend) handleCeoKitSync(w http.ResponseWriter, _ *http.Request) {
 		return
 	}
 	writeJSON(w, map[string]any{"ok": true, "message": "Đã đồng bộ CEO-Kit & AI Skills thành công"})
+}
+
+func (b *Backend) handleAccountPool(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Platform string            `json:"platform"`
+		Members  map[string]string `json:"members"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Members == nil {
+		http.Error(w, "missing members", http.StatusBadRequest)
+		return
+	}
+	pool, err := preferences.NewAccountPool(req.Members)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	next := *b.prefs
+	switch req.Platform {
+	case "antigravity":
+		next.AGPool = pool
+	case "codex":
+		next.CodexPool = pool
+	default:
+		http.Error(w, "invalid platform", http.StatusBadRequest)
+		return
+	}
+	if err := preferences.SaveUIPreferences(b.prefsPath, &next); err != nil {
+		http.Error(w, "could not save account pool", http.StatusInternalServerError)
+		return
+	}
+	b.prefs.AGPool, b.prefs.CodexPool = next.AGPool, next.CodexPool
+	writeJSON(w, map[string]bool{"ok": true})
 }
 
 func (b *Backend) handleUpdatePrefs(w http.ResponseWriter, r *http.Request) {
