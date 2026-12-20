@@ -1,8 +1,10 @@
 package webui
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io/fs"
 	"net"
@@ -19,6 +21,7 @@ import (
 	"switchacc/internal/core/preferences"
 	"switchacc/internal/core/storage"
 	"switchacc/internal/core/version"
+	"switchacc/internal/platform/browser"
 	"switchacc/internal/platform/paths"
 	"switchacc/internal/platform/proc"
 	agauto "switchacc/internal/engines/antigravity/automation"
@@ -166,6 +169,7 @@ type Backend struct {
 	agPool       *agtel.TelemetryPool
 	agLoop       *agtel.AutoTelemetryLoop
 	agAutoCtrl   *agauto.AutomationController
+	agSwitchGate *agauto.SwitchGate
 	agOverview   *agmgr.AccountOverview
 
 	cxStoreDir   string
@@ -270,6 +274,7 @@ func (b *Backend) initEngines() {
 		b.agPool = pool
 		b.agLoop = loop
 		b.agAutoCtrl = autoCtrl
+		b.agSwitchGate = agauto.NewSwitchGate(agauto.GetDefaultSwitchGateName())
 
 		loop.SetUpdateCallback(func(_ []*agtel.AccountQuotaData) {
 			ctx, cancel := context.WithTimeout(b.ctx, 10*time.Second)
@@ -313,8 +318,8 @@ func (b *Backend) initEngines() {
 		ipcClient := cxipc.NewClient(b.ctx, nil)
 		desktop := cxrel.NewWindowsChatGPTLifecycle(activeAuthPath)
 		desktop.SetBrokerClient(brokerClient)
-		if strings.TrimSpace(exe) != "" {
-			desktop.SetInstallRoot(filepath.Dir(exe))
+		if installRoot := strings.TrimSpace(paths.InstallRootDir()); installRoot != "" {
+			desktop.SetInstallRoot(installRoot)
 		}
 		rel := cxrel.NewSessionReloader(st, activeAuthPath, desktop, gate)
 		_ = rel.RecoverPendingJournals()
@@ -903,13 +908,13 @@ func (b *Backend) handleGetState(w http.ResponseWriter, _ *http.Request) {
 				dto.Quota5h = QuotaBucketDTO{
 					Key:        "codex:5h",
 					Label:      "5h",
-					Percentage: pctPtr(q.Fraction5h, q.HasData && !q.IsWeeklyOnly),
+					Percentage: pctPtr(q.Fraction5h, q.HasData && !q.IsWeeklyOnly && q.Fraction5h >= 0),
 					ResetText:  formatCountdown(q.Reset5h),
 				}
 				dto.QuotaWeekly = QuotaBucketDTO{
 					Key:        "codex:weekly",
 					Label:      "Tuần",
-					Percentage: pctPtr(q.FractionWeek, q.HasData),
+					Percentage: pctPtr(q.FractionWeek, q.HasData && q.FractionWeek >= 0),
 					ResetText:  formatCountdown(q.ResetWeek),
 				}
 			}
@@ -1040,11 +1045,37 @@ func (b *Backend) handleAGSwitch(w http.ResponseWriter, r *http.Request) {
 		b.agAutoCtrl.BeginManualSwitch()
 		defer b.agAutoCtrl.EndManualSwitch()
 	}
+
+	gate := b.agSwitchGate
+	if gate == nil {
+		gate = agauto.NewSwitchGate(agauto.GetDefaultSwitchGateName())
+	}
+
+	isFree := false
+	if b.agCache != nil {
+		if q, ok := b.agCache.Get(req.Email); ok && q != nil {
+			isFree = agtel.NormalizeTier(q.Tier) == agtel.TierFree
+		}
+	}
+	opts := agmgr.SwitchOptions{
+		TimelineDir:   storage.ResolveLogsDir(),
+		IsFreeAccount: isFree,
+	}
+
 	ctx, cancel := context.WithTimeout(b.ctx, 35*time.Second)
 	defer cancel()
-	res, err := b.agMgr.SwitchAccount(ctx, req.Email)
+	var res *agmgr.SwitchResult
+	err := agauto.ExecuteSwitchWithGate(ctx, gate, func(gateCtx context.Context) error {
+		var serr error
+		res, serr = b.agMgr.SwitchAccountWithOptions(gateCtx, req.Email, opts)
+		return serr
+	})
 	if err != nil {
 		b.meta.RecordSwitch("antigravity", req.Email, "manual", false, err.Error())
+		if errors.Is(err, agauto.ErrSwitchGateBusy) {
+			http.Error(w, err.Error(), http.StatusConflict)
+			return
+		}
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
@@ -1281,6 +1312,9 @@ func (b *Backend) handleOAuthStatus(w http.ResponseWriter, r *http.Request) {
 		platform = "antigravity"
 	}
 	if r.Method == http.MethodPost {
+		if platform == "codex" && b.cxOAuth != nil {
+			_ = b.cxOAuth.CancelActiveLogin()
+		}
 		b.setOAuthStatus(platform, "idle", "", "", "")
 		writeJSON(w, map[string]any{"ok": true})
 		return
@@ -1306,11 +1340,72 @@ func (b *Backend) handleCodexOAuth(w http.ResponseWriter, _ *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	go func() {
+
+	subCh, unsub := attempt.Subscribe()
+	defer unsub()
+
+	authURL := ""
+	timer := time.NewTimer(15 * time.Second)
+	defer timer.Stop()
+
+waitLoop:
+	for {
+		select {
+		case snap, ok := <-subCh:
+			if !ok {
+				break waitLoop
+			}
+			if u := strings.TrimSpace(snap.AuthURL); u != "" {
+				authURL = u
+				break waitLoop
+			}
+			if snap.LoginResult.Err != nil {
+				b.setOAuthStatus("codex", "error", snap.LoginResult.Email, "Xác thực thất bại: "+snap.LoginResult.Err.Error(), "")
+				b.appendAppLog("ERROR", "Codex OAuth lỗi: "+snap.LoginResult.Err.Error())
+				http.Error(w, snap.LoginResult.Err.Error(), http.StatusInternalServerError)
+				return
+			}
+		case res := <-attempt.DoneChan:
+			if res.Err != nil {
+				if res.Stage != "canceled" {
+					b.setOAuthStatus("codex", "error", res.Email, "Xác thực thất bại: "+res.Err.Error(), authURL)
+					b.appendAppLog("ERROR", "Codex OAuth lỗi: "+res.Err.Error())
+				}
+				http.Error(w, res.Err.Error(), http.StatusInternalServerError)
+				return
+			}
+			email := strings.TrimSpace(res.Email)
+			if email == "" {
+				email = strings.TrimSpace(res.AccountID)
+			}
+			if b.cxCoord != nil {
+				b.cxCoord.RequestBatch(cxtel.RefreshSourceManual)
+			}
+			b.setOAuthStatus("codex", "success", email, fmt.Sprintf("Xác thực thành công! Đã thêm tài khoản %s.", email), authURL)
+			b.appendAppLog("INFO", "Codex OAuth thành công: "+email)
+			writeJSON(w, map[string]any{"ok": true, "authUrl": authURL, "message": fmt.Sprintf("Xác thực thành công! Đã thêm tài khoản %s.", email)})
+			return
+		case <-timer.C:
+			break waitLoop
+		case <-b.ctx.Done():
+			http.Error(w, "context canceled", http.StatusServiceUnavailable)
+			return
+		}
+	}
+
+	if authURL != "" {
+		b.setOAuthStatus("codex", "pending", "", "Đang chờ hoàn tất đăng nhập Codex trên trình duyệt...", authURL)
+		_ = browser.LaunchDefaultBrowser(nil, authURL)
+	}
+
+	go func(capturedURL string) {
 		select {
 		case res := <-attempt.DoneChan:
 			if res.Err != nil {
-				b.setOAuthStatus("codex", "error", res.Email, "Xác thực thất bại: "+res.Err.Error(), "")
+				if res.Stage == "canceled" {
+					return
+				}
+				b.setOAuthStatus("codex", "error", res.Email, "Xác thực thất bại: "+res.Err.Error(), capturedURL)
 				b.appendAppLog("ERROR", "Codex OAuth lỗi: "+res.Err.Error())
 				return
 			}
@@ -1321,12 +1416,17 @@ func (b *Backend) handleCodexOAuth(w http.ResponseWriter, _ *http.Request) {
 			if b.cxCoord != nil {
 				b.cxCoord.RequestBatch(cxtel.RefreshSourceManual)
 			}
-			b.setOAuthStatus("codex", "success", email, fmt.Sprintf("Xác thực thành công! Đã thêm tài khoản %s.", email), "")
+			b.setOAuthStatus("codex", "success", email, fmt.Sprintf("Xác thực thành công! Đã thêm tài khoản %s.", email), capturedURL)
 			b.appendAppLog("INFO", "Codex OAuth thành công: "+email)
 		case <-b.ctx.Done():
 		}
-	}()
-	writeJSON(w, map[string]any{"ok": true, "message": "Đang mở trình duyệt đăng nhập Codex OAuth..."})
+	}(authURL)
+
+	writeJSON(w, map[string]any{
+		"ok":      true,
+		"authUrl": authURL,
+		"message": "Đang mở trình duyệt đăng nhập Codex OAuth...",
+	})
 }
 
 func (b *Backend) handleCodexImport(w http.ResponseWriter, r *http.Request) {
@@ -1347,33 +1447,60 @@ func (b *Backend) handleCodexImport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var items []cxmodel.CodexAccountEnvelope
+	var rawItems []json.RawMessage
 	if strings.HasPrefix(trimmed, "[") {
-		if err := json.Unmarshal([]byte(trimmed), &items); err != nil {
+		if err := json.Unmarshal([]byte(trimmed), &rawItems); err != nil {
 			http.Error(w, "Mảng JSON không hợp lệ: "+err.Error(), http.StatusBadRequest)
 			return
 		}
 	} else {
-		var single cxmodel.CodexAccountEnvelope
-		if err := json.Unmarshal([]byte(trimmed), &single); err != nil {
-			http.Error(w, "JSON không hợp lệ: "+err.Error(), http.StatusBadRequest)
-			return
-		}
-		items = []cxmodel.CodexAccountEnvelope{single}
+		rawItems = []json.RawMessage{json.RawMessage(trimmed)}
 	}
 
 	saved := 0
-	for i := range items {
-		env := items[i]
+	var lastErr error
+	for _, rawItem := range rawItems {
+		rawTrimmed := bytes.TrimSpace(rawItem)
+		if len(rawTrimmed) == 0 {
+			continue
+		}
+		var env cxmodel.CodexAccountEnvelope
+		if err := json.Unmarshal(rawTrimmed, &env); err != nil {
+			lastErr = err
+			continue
+		}
+		if len(bytes.TrimSpace(env.AuthData)) == 0 {
+			var obj map[string]json.RawMessage
+			if err := json.Unmarshal(rawTrimmed, &obj); err == nil {
+				_, hasTokens := obj["tokens"]
+				_, hasAuthMode := obj["auth_mode"]
+				if hasTokens || hasAuthMode {
+					env = cxmodel.CodexAccountEnvelope{
+						AuthData: json.RawMessage(rawTrimmed),
+					}
+				}
+			}
+		}
 		if strings.TrimSpace(env.Email) == "" {
-			env.Email = fmt.Sprintf("codex-%d-%d@imported.local", time.Now().Unix(), i+1)
+			email, _, verr := cxmodel.ValidateAuth(env.AuthData)
+			if verr != nil {
+				lastErr = verr
+				continue
+			}
+			env.Email = email
 		}
-		if err := b.cxStore.SaveAccount(env.Email, &env); err == nil {
-			saved++
+		if err := b.cxStore.SaveAccount(env.Email, &env); err != nil {
+			lastErr = err
+			continue
 		}
+		saved++
 	}
 	if saved == 0 {
-		http.Error(w, "Không lưu được tài khoản Codex nào", http.StatusBadRequest)
+		msg := "Không lưu được tài khoản Codex nào"
+		if lastErr != nil {
+			msg += ": " + lastErr.Error()
+		}
+		http.Error(w, msg, http.StatusBadRequest)
 		return
 	}
 	if b.cxPool != nil {

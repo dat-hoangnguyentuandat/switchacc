@@ -231,15 +231,22 @@ func (c *quotaClient) doRequest(ctx context.Context, accessToken, accountID stri
 	return body, resp.Header, resp.StatusCode, nil
 }
 
+const (
+	maxValidResetAtUnix       int64 = 0x3afff4417f
+	maxValidResetAfterSeconds int64 = 31622400
+)
+
 func (c *quotaClient) parseUsageResponse(usage *CodexUsageResponse, email, accountID, generation string, now time.Time) *CodexQuotaData {
 	d := &CodexQuotaData{
-		Source:      SourceWhamUsageCurrent,
-		Email:       email,
-		AccountID:   strings.TrimSpace(accountID),
-		Generation:  generation,
-		RequestedAt: now,
-		FetchedAt:   c.nowFunc().UTC(),
-		PlanType:    strings.TrimSpace(usage.PlanType),
+		Source:       SourceWhamUsageCurrent,
+		Email:        email,
+		AccountID:    strings.TrimSpace(accountID),
+		Generation:   generation,
+		RequestedAt:  now,
+		FetchedAt:    c.nowFunc().UTC(),
+		PlanType:     strings.TrimSpace(usage.PlanType),
+		Fraction5h:   -1.0,
+		FractionWeek: -1.0,
 	}
 	if d.AccountID == "" && strings.TrimSpace(usage.AccountID) != "" {
 		d.AccountID = strings.TrimSpace(usage.AccountID)
@@ -254,27 +261,29 @@ func (c *quotaClient) parseUsageResponse(usage *CodexUsageResponse, email, accou
 		return d
 	}
 
-	pWin := usage.RateLimit.PrimaryWindow
-	sWin := usage.RateLimit.SecondaryWindow
-
-	if pWin != nil && sWin == nil && pWin.LimitWindowSeconds >= 86400 {
-		// Weekly-only plan
-		d.IsWeeklyOnly = true
-		d.FractionWeek, d.ResetWeek = normalizeUsageWindow(pWin, d.FetchedAt)
-		d.Fraction5h = d.FractionWeek
-		d.Reset5h = d.ResetWeek
-		d.HasData = true
-		return d
+	var fiveHour []*UsageWindow
+	var weekly []*UsageWindow
+	for _, w := range []*UsageWindow{usage.RateLimit.PrimaryWindow, usage.RateLimit.SecondaryWindow} {
+		if w == nil {
+			continue
+		}
+		switch {
+		case w.LimitWindowSeconds >= 17940 && w.LimitWindowSeconds <= 18060:
+			fiveHour = append(fiveHour, w)
+		case w.LimitWindowSeconds >= 604740 && w.LimitWindowSeconds <= 604860:
+			weekly = append(weekly, w)
+		}
 	}
 
-	if pWin != nil {
-		d.Fraction5h, d.Reset5h = normalizeUsageWindow(pWin, d.FetchedAt)
-		d.HasData = true
+	if len(fiveHour) > 0 {
+		d.Fraction5h, d.Reset5h = normalizeUsageWindow(fiveHour[0], d.FetchedAt)
 	}
-	if sWin != nil {
-		d.FractionWeek, d.ResetWeek = normalizeUsageWindow(sWin, d.FetchedAt)
-		d.HasData = true
+	if len(weekly) > 0 {
+		d.FractionWeek, d.ResetWeek = normalizeUsageWindow(weekly[0], d.FetchedAt)
 	}
+
+	d.IsWeeklyOnly = len(fiveHour) == 0 && len(weekly) > 0
+	d.HasData = d.Fraction5h >= 0 || d.FractionWeek >= 0
 	if !d.HasData {
 		d.ErrorCode = "no_data"
 	}
@@ -282,20 +291,18 @@ func (c *quotaClient) parseUsageResponse(usage *CodexUsageResponse, email, accou
 }
 
 func normalizeUsageWindow(w *UsageWindow, now time.Time) (float64, time.Time) {
-	if w == nil {
-		return 0, time.Time{}
+	if w == nil || w.UsedPercent == nil {
+		return -1.0, time.Time{}
 	}
-	rem := 1.0
-	if w.UsedPercent != nil {
-		// OpenAI wham/usage always returns used_percent on a 0..100 scale (e.g. 1 = 1% used -> 99% remaining).
-		used := *w.UsedPercent / 100.0
-		rem = 1.0 - used
-		rem = math.Max(0.0, math.Min(1.0, rem))
+	usedPct := *w.UsedPercent
+	if math.IsNaN(usedPct) || math.IsInf(usedPct, 0) {
+		return -1.0, time.Time{}
 	}
+	rem := math.Max(0.0, math.Min(1.0, (100.0-usedPct)/100.0))
 	var resetAt time.Time
-	if w.ResetAt != nil && *w.ResetAt > 0 {
+	if w.ResetAt != nil && *w.ResetAt >= 1 && *w.ResetAt <= maxValidResetAtUnix {
 		resetAt = time.Unix(*w.ResetAt, 0).UTC()
-	} else if w.ResetAfterSeconds != nil && *w.ResetAfterSeconds > 0 {
+	} else if w.ResetAfterSeconds != nil && *w.ResetAfterSeconds > 0 && *w.ResetAfterSeconds <= maxValidResetAfterSeconds {
 		resetAt = now.Add(time.Duration(*w.ResetAfterSeconds) * time.Second).UTC()
 	}
 	return rem, resetAt

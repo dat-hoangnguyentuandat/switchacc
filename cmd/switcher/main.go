@@ -72,7 +72,24 @@ func showStartupError(title, msg string) {
 	window.ShowStartupError(title, msg)
 }
 
+func handleBrokerVersionFlag(args []string, stdout io.Writer) bool {
+	if len(args) == 1 && strings.TrimSpace(args[0]) == "--broker-version" {
+		if stdout == nil {
+			stdout = os.Stdout
+		}
+		fmt.Fprintf(stdout, "codex-broker %s\n", version.Version)
+		return true
+	}
+	return false
+}
+
 func main() {
+	// Handle --broker-version before broker mode or GUI launch so self-fallback
+	// staged switchacc.exe matches codex-broker.exe.
+	if handleBrokerVersionFlag(os.Args[1:], os.Stdout) {
+		return
+	}
+
 	// Broker sub-mode when launched with TCS_CODEX_BROKER_MODE=1
 	if os.Getenv("TCS_CODEX_BROKER_MODE") == "1" {
 		os.Exit(broker.RunMain(os.Args[1:]))
