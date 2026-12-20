@@ -205,7 +205,7 @@ func ScanActiveConversations(conversationsDir, summariesDbPath string, activeWin
 	if strings.TrimSpace(summariesDbPath) == "" {
 		home, err := os.UserHomeDir()
 		if err == nil && home != "" {
-			summariesDbPath = filepath.Join(home, ".gemini", "antigravity", "summaries.db")
+			summariesDbPath = filepath.Join(home, ".gemini", "antigravity", "conversation_summaries.db")
 		}
 	}
 	if activeWindow <= 0 {

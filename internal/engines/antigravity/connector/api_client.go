@@ -124,6 +124,7 @@ func (c *Client) postJSONWithTimeout(ctx context.Context, endpoint string, paylo
 	req.Header.Set("Content-Type", "application/json")
 	if c.info.CSRFToken != "" {
 		req.Header.Set("X-Csrf-Token", c.info.CSRFToken)
+		req.Header.Set("x-codeium-csrf-token", c.info.CSRFToken)
 	}
 
 	httpClient := c.httpClient

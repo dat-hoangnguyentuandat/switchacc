@@ -63,24 +63,33 @@ type GoogleOAuthConfig struct {
 func DefaultGoogleOAuthConfig(unified bool) GoogleOAuthConfig {
 	clientID := DefaultOAuthClientID
 	clientSecret := resolveOAuthClientSecret()
+	scopes := []string{
+		"openid",
+		"https://www.googleapis.com/auth/userinfo.email",
+		"https://www.googleapis.com/auth/userinfo.profile",
+		"https://www.googleapis.com/auth/cloud-platform",
+		"https://www.googleapis.com/auth/cclog",
+		"https://www.googleapis.com/auth/experimentsandconfigs",
+		"https://www.googleapis.com/auth/aicode",
+	}
 	if unified {
 		clientID = DefaultUnifiedOAuthClientID
 		clientSecret = resolveUnifiedOAuthClientSecret()
+		scopes = []string{
+			"https://www.googleapis.com/auth/flexible-api",
+			"openid",
+			"https://www.googleapis.com/auth/userinfo.email",
+		}
 	}
 	return GoogleOAuthConfig{
-		ClientID:     clientID,
-		ClientSecret: clientSecret,
-		AuthURL:      DefaultOAuthAuthURL,
-		TokenURL:     DefaultOAuthTokenURL,
-		UserInfoURL:  DefaultOAuthUserInfoURL,
-		Scopes: []string{
-			"https://www.googleapis.com/auth/cloud-platform",
-			"https://www.googleapis.com/auth/userinfo.email",
-			"https://www.googleapis.com/auth/userinfo.profile",
-			"https://www.googleapis.com/auth/cclog",
-			"https://www.googleapis.com/auth/experimentsandconfigs",
-		},
-		Unified: unified,
+		ClientID:           clientID,
+		ClientSecret:       clientSecret,
+		AuthURL:            DefaultOAuthAuthURL,
+		TokenURL:           DefaultOAuthTokenURL,
+		UserInfoURL:        DefaultOAuthUserInfoURL,
+		SuccessRedirectURL: "https://antigravity.google/auth-success?app=antigravity",
+		Scopes:             scopes,
+		Unified:            unified,
 	}
 }
 
@@ -181,7 +190,7 @@ func StartGoogleOAuthSession(ctx context.Context, cfg GoogleOAuthConfig, expecte
 	port := ln4.Addr().(*net.TCPAddr).Port
 	ln6, _ := net.Listen("tcp6", fmt.Sprintf("[::1]:%d", port))
 
-	redirectURI := fmt.Sprintf("http://localhost:%d/oauth-callback", port)
+	redirectURI := fmt.Sprintf("http://localhost:%d/auth/callback", port)
 	q := url.Values{}
 	q.Set("client_id", cfg.ClientID)
 	q.Set("redirect_uri", redirectURI)
@@ -211,7 +220,7 @@ func StartGoogleOAuthSession(ctx context.Context, cfg GoogleOAuthConfig, expecte
 	}
 
 	mux := http.NewServeMux()
-	mux.HandleFunc("/oauth-callback", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("/auth/callback", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return

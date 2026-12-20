@@ -175,7 +175,7 @@ func DefaultKillLanguageServer(ctx context.Context) error {
 			return nil
 		}
 	}
-	return defaultOsTaskKill(ctx, "language_server_windows_x64.exe")
+	return defaultOsTaskKill(ctx, "language_server")
 }
 
 func defaultSleep(ctx context.Context, d time.Duration) error {
@@ -201,7 +201,7 @@ func isSameFunc(a, b any) bool {
 	return va.Kind() == reflect.Func && vb.Kind() == reflect.Func && va.Pointer() == vb.Pointer()
 }
 
-// SyncViaGetAuthStatus polls GetAuthStatus + GetUserStatus on client until email matches or timeout elapses.
+// SyncViaGetAuthStatus calls GetAuthStatus once (failing fast if auth is invalid) and verifies GetUserStatus matches targetEmail.
 func (r *SessionReloader) SyncViaGetAuthStatus(ctx context.Context, client *connector.Client, targetEmail string) (*connector.UserStatus, error) {
 	if r != nil && r.AuthStatusSyncer != nil {
 		return r.AuthStatusSyncer(ctx, client, targetEmail)
@@ -213,39 +213,50 @@ func (r *SessionReloader) SyncViaGetAuthStatus(ctx context.Context, client *conn
 	if r != nil && r.Sleeper != nil {
 		sleepFn = r.Sleeper
 	}
+
+	authStatus, aerr := client.GetAuthStatus(ctx)
+	if aerr != nil {
+		return nil, fmt.Errorf("GetAuthStatus failed: %w", aerr)
+	}
+	if authStatus == nil || !authStatus.HasValidAuth {
+		if authStatus != nil && (authStatus.ErrorCode != "" || authStatus.ErrorMessage != "") {
+			return nil, fmt.Errorf("language server auth invalid (%s): %s", authStatus.ErrorCode, authStatus.ErrorMessage)
+		}
+		return nil, errors.New("language server reports no valid auth")
+	}
+
 	want := strings.ToLower(strings.TrimSpace(targetEmail))
-	deadline := time.Now().Add(12 * time.Second)
+	deadline := time.Now().Add(4 * time.Second)
 	var lastStatus *connector.UserStatus
 	var lastErr error
-	for time.Now().Before(deadline) {
+	for attempt := 0; attempt < 5; attempt++ {
 		if ctx.Err() != nil {
 			return lastStatus, ctx.Err()
 		}
-		authStatus, aerr := client.GetAuthStatus(ctx)
-		if aerr != nil {
-			lastErr = aerr
-		} else if authStatus != nil && authStatus.HasValidAuth {
-			userStatus, uerr := client.GetUserStatus(ctx)
-			if uerr == nil && userStatus != nil {
-				lastStatus = userStatus
-				if want == "" || strings.EqualFold(strings.TrimSpace(userStatus.Email), want) {
-					return userStatus, nil
-				}
-			} else if uerr != nil {
-				lastErr = uerr
+		userStatus, uerr := client.GetUserStatus(ctx)
+		if uerr == nil && userStatus != nil {
+			lastStatus = userStatus
+			if want == "" || strings.EqualFold(strings.TrimSpace(userStatus.Email), want) {
+				return userStatus, nil
 			}
+			lastErr = fmt.Errorf("RAM identity mismatch: expected %s, got %s", want, strings.TrimSpace(userStatus.Email))
+		} else if uerr != nil {
+			lastErr = uerr
+		}
+		if attempt == 4 || !time.Now().Before(deadline) {
+			break
 		}
 		if err := sleepFn(ctx, 400*time.Millisecond); err != nil {
 			return lastStatus, err
 		}
 	}
-	if lastStatus != nil {
-		return lastStatus, nil
+	if lastStatus != nil && want != "" && !strings.EqualFold(strings.TrimSpace(lastStatus.Email), want) {
+		return lastStatus, fmt.Errorf("RAM identity mismatch after GetAuthStatus: expected %s, got %s", want, strings.TrimSpace(lastStatus.Email))
 	}
 	if lastErr != nil {
-		return nil, lastErr
+		return lastStatus, lastErr
 	}
-	return nil, errors.New("timed out waiting for language server auth sync")
+	return lastStatus, errors.New("timed out waiting for language server user status")
 }
 
 // EnsureForeground brings the Antigravity desktop window to the foreground.

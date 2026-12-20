@@ -31,7 +31,7 @@ func (c *AutomationController) defaultScanActiveThreads(ctx context.Context) ([]
 	if cliDir := c.effectiveCLIDataDir(); cliDir != "" {
 		cliThreads, cerr := reloader.ScanActiveConversations(
 			filepath.Join(cliDir, "conversations"),
-			filepath.Join(cliDir, "summaries.db"),
+			filepath.Join(cliDir, "conversation_summaries.db"),
 			2*time.Hour,
 		)
 		if cerr == nil && len(cliThreads) > 0 {

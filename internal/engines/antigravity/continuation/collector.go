@@ -192,7 +192,7 @@ func ScanContinuationTargets(req CaptureRequest) ([]ActiveThread, error) {
 			convDir = filepath.Join(home, ".gemini", "antigravity", "conversations")
 		}
 		if sumPath == "" {
-			sumPath = filepath.Join(home, ".gemini", "antigravity", "summaries.db")
+			sumPath = filepath.Join(home, ".gemini", "antigravity", "conversation_summaries.db")
 		}
 	}
 	now := req.Now

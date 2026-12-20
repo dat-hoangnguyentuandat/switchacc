@@ -83,7 +83,7 @@ func (r *RetryCoordinator) scanCLIQuotaFailures(ctx context.Context) {
 		return
 	}
 	convDir := filepath.Join(dir, "conversations")
-	sumPath := filepath.Join(dir, "summaries.db")
+	sumPath := filepath.Join(dir, "conversation_summaries.db")
 
 	r.mu.Lock()
 	baseline := make(map[string]int, len(r.seenCLISteps))

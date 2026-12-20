@@ -3,8 +3,13 @@ package reloader
 import (
 	"context"
 	"encoding/json"
+	"net"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -139,5 +144,49 @@ func TestRecycleLanguageServerRejectsOldPID(t *testing.T) {
 	}
 	if us == nil || us.Email != "new@example.com" {
 		t.Fatalf("unexpected user status: %+v", us)
+	}
+}
+
+func TestSyncViaGetAuthStatusFailFastAndMismatchError(t *testing.T) {
+	// 1. Fail-fast when HasValidAuth is false (GetAuthStatus called exactly once)
+	var authCalls atomic.Int32
+	srvInvalid := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if strings.HasSuffix(r.URL.Path, "/GetAuthStatus") {
+			authCalls.Add(1)
+			_ = json.NewEncoder(w).Encode(map[string]any{"hasValidAuth": false})
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{})
+	}))
+	defer srvInvalid.Close()
+	_, portStr, _ := net.SplitHostPort(srvInvalid.Listener.Addr().String())
+	port, _ := strconv.Atoi(portStr)
+
+	r := &SessionReloader{Sleeper: func(ctx context.Context, d time.Duration) error { return nil }}
+	if _, err := r.SyncViaGetAuthStatus(context.Background(), connector.NewClient(&connector.ServerInfo{PID: 1, Port: port}), "want@example.com"); err == nil {
+		t.Fatalf("expected error when HasValidAuth is false")
+	}
+	if authCalls.Load() != 1 {
+		t.Fatalf("expected GetAuthStatus called once (fail-fast), got %d", authCalls.Load())
+	}
+
+	// 2. Explicit non-nil error when RAM email mismatches expectedEmail
+	srvMismatch := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/GetAuthStatus"):
+			_ = json.NewEncoder(w).Encode(map[string]any{"hasValidAuth": true})
+		case strings.HasSuffix(r.URL.Path, "/GetUserStatus"):
+			_ = json.NewEncoder(w).Encode(map[string]any{"email": "wrong@example.com"})
+		}
+	}))
+	defer srvMismatch.Close()
+	_, portStr2, _ := net.SplitHostPort(srvMismatch.Listener.Addr().String())
+	port2, _ := strconv.Atoi(portStr2)
+
+	us, err := r.SyncViaGetAuthStatus(context.Background(), connector.NewClient(&connector.ServerInfo{PID: 1, Port: port2}), "want@example.com")
+	if err == nil {
+		t.Fatalf("expected non-nil error on RAM email mismatch, got status=%+v err=nil", us)
 	}
 }

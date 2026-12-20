@@ -305,9 +305,17 @@ func WriteToken(token *model.TokenData) error {
 		if flerr := WriteUnifiedFlagFileAt(DefaultUnifiedSessionFlagPath()); flerr != nil {
 			return flerr
 		}
-		_ = DeleteUnifiedFileFallbackToken()
 		if base := DefaultFileTokenPath(); base != "" {
-			_ = DeleteUnifiedFlagFileAt(base + unifiedFlagSuffix)
+			if _, statErr := os.Stat(base + unifiedTokenSuffix); statErr == nil {
+				if ferr := WriteUnifiedFileFallbackToken(prepared); ferr != nil {
+					return ferr
+				}
+				if flerr := WriteUnifiedFlagFileAt(base + unifiedFlagSuffix); flerr != nil {
+					return flerr
+				}
+			} else {
+				_ = DeleteUnifiedFlagFileAt(base + unifiedFlagSuffix)
+			}
 		}
 		_ = syncCLIFallbackIfApplicable(prepared, true, false)
 		// Delete opposite legacy slots
@@ -337,7 +345,13 @@ func WriteToken(token *model.TokenData) error {
 		return err
 	}
 	_ = DeleteAllUnifiedSessionFlags()
-	_ = DeleteFileFallbackToken()
+	if base := DefaultFileTokenPath(); base != "" {
+		if _, statErr := os.Stat(base); statErr == nil {
+			if ferr := WriteFileFallbackToken(prepared); ferr != nil {
+				return ferr
+			}
+		}
+	}
 	_ = syncCLIFallbackIfApplicable(prepared, false, false)
 	// Delete opposite unified slots
 	_ = h.deleteTarget(h.unifiedTarget)

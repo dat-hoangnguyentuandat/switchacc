@@ -75,7 +75,7 @@ func (m *AccountManager) AuthenticateAccountViaOAuth(ctx context.Context, expect
 	if m.oauthSessionStarter != nil {
 		sess, err = m.oauthSessionStarter(oauthCtx, normExpected)
 	} else {
-		sess, err = connector.StartGoogleOAuthSession(oauthCtx, connector.DefaultGoogleOAuthConfig(false), normExpected)
+		sess, err = connector.StartGoogleOAuthSession(oauthCtx, connector.DefaultGoogleOAuthConfig(true), normExpected)
 	}
 	if err != nil {
 		return nil, err

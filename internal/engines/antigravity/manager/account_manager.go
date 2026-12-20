@@ -124,7 +124,7 @@ func ensureCLIContinuationDefaults(svc *continuation.Service) *continuation.Serv
 		svc.ConversationsDir = filepath.Join(cliDir, "conversations")
 	}
 	if strings.TrimSpace(svc.SummariesDbPath) == "" && cliDir != "" {
-		svc.SummariesDbPath = filepath.Join(cliDir, "summaries.db")
+		svc.SummariesDbPath = filepath.Join(cliDir, "conversation_summaries.db")
 	}
 	return svc
 }
@@ -166,7 +166,7 @@ func NewAccountManager(storeDir string) (*AccountManager, error) {
 			return connector.NewClient(info), nil
 		},
 		oauthSessionStarter: func(ctx context.Context, expectedEmail string) (connector.OAuthPendingSession, error) {
-			return connector.StartGoogleOAuthSession(ctx, connector.DefaultGoogleOAuthConfig(false), expectedEmail)
+			return connector.StartGoogleOAuthSession(ctx, connector.DefaultGoogleOAuthConfig(true), expectedEmail)
 		},
 		browserOpener: func(profileDir, rawURL string) error {
 			return browser.LaunchChromeOrDefault(launcher, profileDir, rawURL)

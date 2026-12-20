@@ -52,10 +52,16 @@ func (r *Reloader) StopInstances(ctx context.Context, instances []CLIInstance) e
 	return nil
 }
 
-// RelaunchAndContinue relaunches previously captured CLI instances with --continue / --conversation flags.
+const defaultCLIContinuationPrompt = "Please continue where you left off."
+
+// RelaunchAndContinue relaunches previously captured CLI instances with --conversation and -i flags.
 func (r *Reloader) RelaunchAndContinue(ctx context.Context, instances []CLIInstance, prompt string) (int, error) {
 	if len(instances) == 0 {
 		return 0, nil
+	}
+	trimmedPrompt := strings.TrimSpace(prompt)
+	if trimmedPrompt == "" {
+		trimmedPrompt = defaultCLIContinuationPrompt
 	}
 	launched := 0
 	var firstErr error
@@ -65,14 +71,10 @@ func (r *Reloader) RelaunchAndContinue(ctx context.Context, instances []CLIInsta
 			bin = r.resolveBinaryPath()
 		}
 		args := append([]string(nil), inst.PreservedFlags...)
-		if strings.TrimSpace(inst.ConversationID) != "" {
-			args = append(args, "--conversation", strings.TrimSpace(inst.ConversationID))
-		} else {
-			args = append(args, "--continue")
+		if cid := strings.TrimSpace(inst.ConversationID); cid != "" {
+			args = append(args, "--conversation", cid)
 		}
-		if strings.TrimSpace(prompt) != "" {
-			args = append(args, "--prompt", strings.TrimSpace(prompt))
-		}
+		args = append(args, "-i", trimmedPrompt)
 		spec := LaunchSpec{
 			TerminalKind: inst.TerminalKind,
 			BinaryPath:   bin,

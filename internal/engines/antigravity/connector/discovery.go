@@ -119,6 +119,7 @@ func probeHTTPPortContext(ctx context.Context, port int, csrfToken string) bool 
 	req.Header.Set("Content-Type", "application/json")
 	if csrfToken != "" {
 		req.Header.Set("X-Csrf-Token", csrfToken)
+		req.Header.Set("x-codeium-csrf-token", csrfToken)
 	}
 	client := &http.Client{Timeout: 1200 * time.Millisecond}
 	resp, err := client.Do(req)

@@ -129,6 +129,14 @@ func (m *AccountManager) SwitchAccountWithOptions(ctx context.Context, targetEma
 			}
 		}
 
+		// 3b. Best-effort pre-switch AuthLogout on running desktop LS before writing new credentials
+		desktopRunning := m.isDesktopRunning(mutCtx)
+		if desktopRunning {
+			if info, derr := m.discoverLanguageServer(mutCtx); derr == nil && info != nil {
+				_ = connector.NewClient(info).AuthLogout(mutCtx)
+			}
+		}
+
 		// 4. Write target token to live credential slots and enforce consistency verification
 		writer := m.wincredWriter
 		if writer == nil {
@@ -167,7 +175,6 @@ func (m *AccountManager) SwitchAccountWithOptions(ctx context.Context, targetEma
 
 		// 6. Reload language server if desktop is running: A2 Hot-Sync -> A1 Kill LS fallback
 		hotSwapped := false
-		desktopRunning := m.isDesktopRunning(mutCtx)
 		var newInfo *connector.ServerInfo
 		if desktopRunning && m.reloader != nil {
 			a2Succeeded := false

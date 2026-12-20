@@ -121,7 +121,7 @@ func (c *QuotaClient) applyCloudCodeHeaders(req *http.Request, accessToken, ua s
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("User-Agent", ua)
 	req.Header.Set("X-Goog-Api-Client", "gl-node/22.21.1")
-	if !isEnterpriseGcpTosFromContext(ccCtx) && (ccCtx == nil || !ccCtx.Unified) {
+	if !isEnterpriseGcpTosFromContext(ccCtx) {
 		req.Header.Set("X-Aicode-Account-Track", "consumer")
 	}
 }

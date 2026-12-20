@@ -23,7 +23,7 @@ const (
 	DefaultOAuthUserInfoURL     = "https://www.googleapis.com/oauth2/v2/userinfo"
 
 	defaultOAuthUserAgent     = "vscode/1.X.X (Antigravity/4.3.0)"
-	defaultUnifiedOAuthScopes = "https://www.googleapis.com/auth/cloud-platform https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/userinfo.profile https://www.googleapis.com/auth/cclog https://www.googleapis.com/auth/experimentsandconfigs"
+	defaultUnifiedOAuthScopes = "https://www.googleapis.com/auth/flexible-api openid https://www.googleapis.com/auth/userinfo.email"
 	maxOAuthTransientRetries  = 2
 	oauthRetryBaseBackoff     = 300 * time.Millisecond
 )

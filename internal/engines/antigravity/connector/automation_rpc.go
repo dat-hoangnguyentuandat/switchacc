@@ -415,6 +415,7 @@ func (c *Client) StreamAgentStateUpdates(ctx context.Context, conversationID str
 	req.Header.Set("Connect-Protocol-Version", "1")
 	if c.info.CSRFToken != "" {
 		req.Header.Set("X-Csrf-Token", c.info.CSRFToken)
+		req.Header.Set("x-codeium-csrf-token", c.info.CSRFToken)
 	}
 
 	streamClient := &http.Client{}

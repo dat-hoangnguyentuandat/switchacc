@@ -182,3 +182,44 @@ func TestVerifyWrittenSlotConsistencyDetectsDrift(t *testing.T) {
 		t.Fatalf("expected consistency error when unified sentinel flag is missing")
 	}
 }
+
+func TestWriteTokenUpdatesExistingSameTypeFileFallbackInPlace(t *testing.T) {
+	_ = setupIsolatedWincred(t)
+
+	// 1. Unified: pre-existing unified file fallback is updated in-place rather than deleted
+	oldUnified := &model.TokenData{AccessToken: "old-uni", RefreshToken: "old-uni-r", Unified: true}
+	if err := WriteUnifiedFileFallbackToken(oldUnified); err != nil {
+		t.Fatalf("seed unified file fallback: %v", err)
+	}
+	newUnified := &model.TokenData{AccessToken: "new-uni", RefreshToken: "new-uni-r", Unified: true}
+	if err := WriteToken(newUnified); err != nil {
+		t.Fatalf("WriteToken(unified): %v", err)
+	}
+	gotUni, err := ReadUnifiedFileFallbackToken()
+	if err != nil {
+		t.Fatalf("expected unified file fallback to be preserved and updated, got err: %v", err)
+	}
+	if gotUni.AccessToken != "new-uni" || gotUni.RefreshToken != "new-uni-r" {
+		t.Fatalf("expected unified file fallback updated in-place, got %+v", gotUni)
+	}
+
+	// 2. Legacy: pre-existing legacy file fallback is updated in-place rather than deleted
+	oldLegacy := &model.TokenData{AccessToken: "old-leg", RefreshToken: "old-leg-r", Unified: false}
+	if err := WriteFileFallbackToken(oldLegacy); err != nil {
+		t.Fatalf("seed legacy file fallback: %v", err)
+	}
+	newLegacy := &model.TokenData{AccessToken: "new-leg", RefreshToken: "new-leg-r", Unified: false}
+	if err := WriteToken(newLegacy); err != nil {
+		t.Fatalf("WriteToken(legacy): %v", err)
+	}
+	gotLeg, err := ReadFileFallbackToken()
+	if err != nil {
+		t.Fatalf("expected legacy file fallback to be preserved and updated, got err: %v", err)
+	}
+	if gotLeg.AccessToken != "new-leg" || gotLeg.RefreshToken != "new-leg-r" {
+		t.Fatalf("expected legacy file fallback updated in-place, got %+v", gotLeg)
+	}
+	if flagFileExists(DefaultFileTokenPath() + unifiedTokenSuffix) {
+		t.Fatalf("expected opposite unified file fallback to be deleted after legacy write")
+	}
+}

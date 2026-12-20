@@ -198,7 +198,7 @@ func (r *Reloader) CaptureInstances() ([]CLIInstance, error) {
 	}
 
 	dataDir := r.cliDataDir()
-	summaries := loadCLISummaryRecords(filepath.Join(dataDir, "summaries.db"))
+	summaries := loadCLISummaryRecords(filepath.Join(dataDir, "conversation_summaries.db"))
 	sort.Slice(summaries, func(i, j int) bool {
 		return summaries[i].lastModifiedTime.After(summaries[j].lastModifiedTime)
 	})
