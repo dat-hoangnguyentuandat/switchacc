@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Copy, Check, FileText, FolderOpen, RefreshCw, X } from 'lucide-react';
 import { api, type LogSnapshotDTO } from '../api';
+import { useI18n } from '../utils/i18n';
 
 export function LogViewerModal({
   open,
@@ -11,6 +12,7 @@ export function LogViewerModal({
   onClose: () => void;
   onToast: (msg: string) => void;
 }) {
+  const { tr } = useI18n();
   const [snap, setSnap] = useState<LogSnapshotDTO | null>(null);
   const [selectedFile, setSelectedFile] = useState('');
   const [limit, setLimit] = useState(200);
@@ -59,9 +61,9 @@ export function LogViewerModal({
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <FileText size={16} />
             <div>
-              <h3 style={{ margin: 0 }}>Nhật ký hệ thống</h3>
+              <h3 style={{ margin: 0 }}>{tr('Nhật ký hệ thống', 'System Logs', '系统日志')}</h3>
               <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 2 }}>
-                {snap?.filePath || 'logs/'} · Cập nhật: {snap?.modifiedAt || '-'}
+                {snap?.filePath || 'logs/'} · {tr('Cập nhật:', 'Updated:', '更新：')} {snap?.modifiedAt || '-'}
               </div>
             </div>
           </div>
@@ -70,10 +72,10 @@ export function LogViewerModal({
               type="button"
               className="btn btn-secondary btn-sm"
               onClick={() => void api.openLogsDir()}
-              title="Mở thư mục logs"
+              title={tr('Mở thư mục logs', 'Open logs folder', '打开日志文件夹')}
             >
               <FolderOpen size={13} />
-              <span>Thư mục nhật ký</span>
+              <span>{tr('Thư mục nhật ký', 'Logs Folder', '日志文件夹')}</span>
             </button>
             <button
               type="button"
@@ -81,19 +83,19 @@ export function LogViewerModal({
               onClick={() => {
                 void navigator.clipboard?.writeText(filteredLines.join('\n'));
                 setCopied(true);
-                onToast('Đã sao chép nội dung nhật ký');
+                onToast(tr('Đã sao chép nội dung nhật ký', 'Copied log content', '已复制日志内容'));
                 window.setTimeout(() => setCopied(false), 1500);
               }}
             >
               {copied ? <Check size={13} /> : <Copy size={13} />}
-              <span>{copied ? 'Đã chép' : 'Sao chép'}</span>
+              <span>{copied ? tr('Đã chép', 'Copied', '已复制') : tr('Sao chép', 'Copy', '复制')}</span>
             </button>
             <button
               type="button"
               className="btn btn-secondary icon-only"
               onClick={() => void load()}
               disabled={loading}
-              title="Làm mới nhật ký"
+              title={tr('Làm mới nhật ký', 'Refresh logs', '刷新日志')}
             >
               <RefreshCw size={14} className={loading ? 'loading-spinner' : ''} />
             </button>
@@ -122,7 +124,7 @@ export function LogViewerModal({
             value={level}
             onChange={(e) => setLevel(e.target.value as any)}
           >
-            <option value="ALL">Tất cả mức</option>
+            <option value="ALL">{tr('Tất cả mức', 'All Levels', '全部级别')}</option>
             <option value="INFO">INFO</option>
             <option value="WARN">WARN</option>
             <option value="ERROR">ERROR</option>
@@ -133,16 +135,16 @@ export function LogViewerModal({
             value={limit}
             onChange={(e) => setLimit(Number(e.target.value))}
           >
-            <option value={100}>100 dòng cuối</option>
-            <option value={200}>200 dòng cuối</option>
-            <option value={500}>500 dòng cuối</option>
-            <option value={2000}>2000 dòng cuối</option>
+            <option value={100}>{tr('100 dòng cuối', 'Last 100 lines', '最近 100 行')}</option>
+            <option value={200}>{tr('200 dòng cuối', 'Last 200 lines', '最近 200 行')}</option>
+            <option value={500}>{tr('500 dòng cuối', 'Last 500 lines', '最近 500 行')}</option>
+            <option value={2000}>{tr('2000 dòng cuối', 'Last 2000 lines', '最近 2000 行')}</option>
           </select>
 
           <input
             className="switchacc-input"
             style={{ flex: 1, minWidth: 180, height: 34, padding: '0 10px' }}
-            placeholder="Lọc nội dung nhật ký..."
+            placeholder={tr('Lọc nội dung nhật ký...', 'Filter log content...', '筛选日志内容...')}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
@@ -151,7 +153,7 @@ export function LogViewerModal({
         <div style={{ flex: 1, overflow: 'auto', padding: '12px 18px', background: '#141414', fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace', fontSize: 12, lineHeight: 1.55 }}>
           {filteredLines.length === 0 ? (
             <div style={{ color: 'var(--text-muted)', textAlign: 'center', padding: 24 }}>
-              Không có dòng nhật ký nào khớp bộ lọc.
+              {tr('Không có dòng nhật ký nào khớp bộ lọc.', 'No log lines match the filter.', '没有符合筛选条件的日志行。')}
             </div>
           ) : (
             filteredLines.map((line, i) => {

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api, type AppStateDTO, type PreferencesDTO, type UpdateStatusDTO } from './api';
 import { usePersistentState } from './utils/usePersistentState';
+import { I18nProvider, normalizeLang, trLang } from './utils/i18n';
 import { SideNav, type NavPage } from './components/SideNav';
 import { DashboardPage } from './pages/DashboardPage';
 import { AntigravityPage } from './pages/AntigravityPage';
@@ -124,13 +125,24 @@ export function App() {
         setState((prev) => ({ ...prev, preferences: updated }));
         document.documentElement.setAttribute('data-theme', updated.theme || 'dark');
       } catch (e: any) {
-        showToast(`Lưu cài đặt thất bại: ${e?.message || e}`);
+        const lang = normalizeLang(state.preferences.language);
+        showToast(
+          trLang(
+            lang,
+            `Lưu cài đặt thất bại: ${e?.message || e}`,
+            `Failed to save settings: ${e?.message || e}`,
+            `保存设置失败：${e?.message || e}`,
+          ),
+        );
       }
     },
-    [showToast],
+    [showToast, state.preferences.language],
   );
 
+  const curLang = normalizeLang(state.preferences.language);
+
   return (
+    <I18nProvider language={state.preferences.language}>
     <div
       className={`app-container app-container-windows app-container-side-nav-classic${collapsed ? ' app-container-side-nav-classic-collapsed' : ''}`}
     >
@@ -151,12 +163,12 @@ export function App() {
           onRefreshAG={async () => {
             await api.agRefreshAll();
             await reload();
-            showToast('Đã làm mới tài khoản Antigravity');
+            showToast(trLang(curLang, 'Đã làm mới tài khoản Antigravity', 'Refreshed Antigravity accounts', '已刷新 Antigravity 账号'));
           }}
           onRefreshCodex={async () => {
             await api.codexRefreshAll();
             await reload();
-            showToast('Đã làm mới tài khoản Codex');
+            showToast(trLang(curLang, 'Đã làm mới tài khoản Codex', 'Refreshed Codex accounts', '已刷新 Codex 账号'));
           }}
         />
       )}
@@ -227,7 +239,7 @@ export function App() {
           onUpdateInfo={(next) => setUpdateInfo(next)}
           onSkipVersion={(ver) => {
             setSkippedVersion(ver);
-            showToast(`Đã bỏ qua phiên bản v${ver}`);
+            showToast(trLang(curLang, `Đã bỏ qua phiên bản v${ver}`, `Skipped version v${ver}`, `已跳过版本 v${ver}`));
           }}
           onClose={() => setUpdateModalOpen(false)}
           onToast={showToast}
@@ -236,5 +248,6 @@ export function App() {
 
       {toast && <div className="switchacc-toast">{toast}</div>}
     </div>
+    </I18nProvider>
   );
 }

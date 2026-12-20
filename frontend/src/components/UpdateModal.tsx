@@ -9,6 +9,7 @@ import {
   X,
 } from 'lucide-react';
 import { api, type UpdateStatusDTO } from '../api';
+import { useI18n } from '../utils/i18n';
 
 interface UpdateModalProps {
   info: UpdateStatusDTO;
@@ -32,6 +33,7 @@ export function UpdateModal({
   onClose,
   onToast,
 }: UpdateModalProps) {
+  const { tr } = useI18n();
   const [starting, setStarting] = useState(false);
 
   const isBusy = info.status === 'downloading' || info.status === 'installing' || starting;
@@ -73,7 +75,7 @@ export function UpdateModal({
       await api.installUpdate();
       onUpdateInfo({ ...info, status: 'downloading', progress: 0, error: '' });
     } catch (e: any) {
-      const msg = e?.message || 'Không thể bắt đầu tải bản cập nhật';
+      const msg = e?.message || tr('Không thể bắt đầu tải bản cập nhật', 'Unable to start update download', '无法开始下载更新');
       onUpdateInfo({ ...info, status: 'error', error: msg });
       onToast(msg);
     } finally {
@@ -106,7 +108,7 @@ export function UpdateModal({
               <Sparkles size={16} />
             </div>
             <div>
-              <h3 style={{ margin: 0 }}>Có phiên bản mới</h3>
+              <h3 style={{ margin: 0 }}>{tr('Có phiên bản mới', 'New Version Available', '发现新版本')}</h3>
               <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>
                 v{info.currentVersion} -&gt; <strong style={{ color: '#a1c6e4' }}>v{info.latestVersion}</strong>
               </div>
@@ -147,8 +149,16 @@ export function UpdateModal({
               <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12.5, color: 'var(--text-secondary)' }}>
                 <span>
                   {info.status === 'installing'
-                    ? 'Đang xác minh SHA-256 và khởi động lại ứng dụng...'
-                    : `Đang tải ${info.assetName || 'switchacc.exe'}...`}
+                    ? tr(
+                        'Đang xác minh SHA-256 và khởi động lại ứng dụng...',
+                        'Verifying SHA-256 and restarting the app...',
+                        '正在校验 SHA-256 并重启应用...',
+                      )
+                    : tr(
+                        `Đang tải ${info.assetName || 'switchacc.exe'}...`,
+                        `Downloading ${info.assetName || 'switchacc.exe'}...`,
+                        `正在下载 ${info.assetName || 'switchacc.exe'}...`,
+                      )}
                 </span>
                 <strong>
                   {info.progress}%{' '}
@@ -212,7 +222,13 @@ export function UpdateModal({
               }}
             >
               <Check size={15} />
-              <span>Bạn đang dùng phiên bản mới nhất (v{info.currentVersion}).</span>
+              <span>
+                {tr(
+                  `Bạn đang dùng phiên bản mới nhất (v${info.currentVersion}).`,
+                  `You are using the latest version (v${info.currentVersion}).`,
+                  `当前已是最新版本 (v${info.currentVersion})。`,
+                )}
+              </span>
             </div>
           )}
         </div>
@@ -229,7 +245,7 @@ export function UpdateModal({
                   onClose();
                 }}
               >
-                Bỏ qua bản này
+                {tr('Bỏ qua bản này', 'Skip This Version', '跳过此版本')}
               </button>
             )}
             {info.releaseUrl && (
@@ -239,14 +255,14 @@ export function UpdateModal({
                 onClick={() => void api.openUrl(info.releaseUrl!)}
               >
                 <ExternalLink size={13} />
-                <span>Release</span>
+                <span>GitHub Release</span>
               </button>
             )}
           </div>
 
           <div style={{ display: 'flex', gap: 8 }}>
             <button type="button" className="btn btn-secondary" disabled={isBusy} onClick={onClose}>
-              Để sau
+              {tr('Để sau', 'Later', '稍后')}
             </button>
             {(info.status === 'available' || info.status === 'error') && (
               <button
@@ -256,7 +272,11 @@ export function UpdateModal({
                 onClick={() => void handleInstall()}
               >
                 {isBusy ? <RefreshCw size={14} className="loading-spinner" /> : <Download size={14} />}
-                <span>{info.assetUrl ? 'Cập nhật ngay' : 'Tải trên GitHub'}</span>
+                <span>
+                  {info.assetUrl
+                    ? tr('Cập nhật ngay', 'Update Now', '立即更新')
+                    : tr('Tải trên GitHub', 'Download on GitHub', '前往 GitHub 下载')}
+                </span>
               </button>
             )}
           </div>

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Filter, Tag } from 'lucide-react';
+import { useI18n } from '../utils/i18n';
 
 export interface MultiFilterOption {
   value: string;
@@ -21,6 +22,7 @@ export function MultiSelectFilterDropdown({
   onToggleValue: (value: string) => void;
   onClear: () => void;
 }) {
+  const { tr } = useI18n();
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
 
@@ -78,7 +80,7 @@ export function MultiSelectFilterDropdown({
             <>
               <div className="switchacc-dd-divider" />
               <button type="button" className="switchacc-dd-clear" onClick={onClear}>
-                Xóa bộ lọc
+                {tr('Xóa bộ lọc', 'Clear filters', '清除筛选')}
               </button>
             </>
           )}
@@ -95,7 +97,6 @@ export function TagFilterDropdown({
   onToggleTag,
   onClear,
   onToggleGroupByTag,
-  language = 'vi',
 }: {
   availableTags: string[];
   selectedTags: string[];
@@ -105,7 +106,7 @@ export function TagFilterDropdown({
   onToggleGroupByTag: (enabled: boolean) => void;
   language?: string;
 }) {
-  const en = language === 'en';
+  const { tr } = useI18n();
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
 
@@ -133,13 +134,19 @@ export function TagFilterDropdown({
         onClick={() => setOpen((o) => !o)}
       >
         <Tag size={13} />
-        <span>{count > 0 ? (en ? `Tags (${count})` : `Thẻ (${count})`) : (en ? 'Tags' : 'Lọc thẻ')}</span>
+        <span>
+          {count > 0
+            ? tr(`Thẻ (${count})`, `Tags (${count})`, `标签 (${count})`)
+            : tr('Lọc thẻ', 'Tags', '标签筛选')}
+        </span>
       </button>
 
       {open && (
         <div className="switchacc-dd-panel">
           {availableTags.length === 0 ? (
-            <div className="switchacc-dd-empty">Chưa có thẻ nào</div>
+            <div className="switchacc-dd-empty">
+              {tr('Chưa có thẻ nào', 'No tags yet', '暂无标签')}
+            </div>
           ) : (
             availableTags.map((tag) => {
               const checked = selectedTags.includes(tag);
@@ -165,13 +172,13 @@ export function TagFilterDropdown({
               checked={groupByTag}
               onChange={(e) => onToggleGroupByTag(e.target.checked)}
             />
-            <span>Nhóm theo thẻ</span>
+            <span>{tr('Nhóm theo thẻ', 'Group by tag', '按标签分组')}</span>
           </label>
           {count > 0 && (
             <>
               <div className="switchacc-dd-divider" />
               <button type="button" className="switchacc-dd-clear" onClick={onClear}>
-                Xóa lọc thẻ
+                {tr('Xóa lọc thẻ', 'Clear tag filters', '清除标签筛选')}
               </button>
             </>
           )}

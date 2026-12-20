@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { AlertTriangle, X } from 'lucide-react';
+import { useI18n } from '../utils/i18n';
 
 export interface ConfirmDialogProps {
   title: string;
@@ -14,13 +15,16 @@ export interface ConfirmDialogProps {
 export function ConfirmDialog({
   title,
   message,
-  confirmLabel = 'Xác nhận',
-  cancelLabel = 'Hủy',
+  confirmLabel,
+  cancelLabel,
   danger = true,
   onConfirm,
   onCancel,
 }: ConfirmDialogProps) {
+  const { tr } = useI18n();
   const [busy, setBusy] = useState(false);
+  const resolvedConfirmLabel = confirmLabel ?? tr('Xác nhận', 'Confirm', '确认');
+  const resolvedCancelLabel = cancelLabel ?? tr('Hủy', 'Cancel', '取消');
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -67,7 +71,7 @@ export function ConfirmDialog({
         </div>
         <div className="switchacc-modal-footer">
           <button type="button" className="btn btn-secondary" disabled={busy} onClick={onCancel}>
-            {cancelLabel}
+            {resolvedCancelLabel}
           </button>
           <button
             type="button"
@@ -84,7 +88,7 @@ export function ConfirmDialog({
                 : undefined
             }
           >
-            {busy ? 'Đang xử lý...' : confirmLabel}
+            {busy ? tr('Đang xử lý...', 'Processing...', '处理中...') : resolvedConfirmLabel}
           </button>
         </div>
       </div>
@@ -108,13 +112,16 @@ export function PromptDialog({
   label,
   initialValue = '',
   placeholder = '',
-  confirmLabel = 'Lưu',
-  cancelLabel = 'Hủy',
+  confirmLabel,
+  cancelLabel,
   onConfirm,
   onCancel,
 }: PromptDialogProps) {
+  const { tr } = useI18n();
   const [val, setVal] = useState(initialValue);
   const [busy, setBusy] = useState(false);
+  const resolvedConfirmLabel = confirmLabel ?? tr('Lưu', 'Save', '保存');
+  const resolvedCancelLabel = cancelLabel ?? tr('Hủy', 'Cancel', '取消');
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -168,7 +175,7 @@ export function PromptDialog({
         </div>
         <div className="switchacc-modal-footer">
           <button type="button" className="btn btn-secondary" disabled={busy} onClick={onCancel}>
-            {cancelLabel}
+            {resolvedCancelLabel}
           </button>
           <button
             type="button"
@@ -176,7 +183,7 @@ export function PromptDialog({
             disabled={busy || !val.trim()}
             onClick={() => void submit()}
           >
-            {busy ? 'Đang lưu...' : confirmLabel}
+            {busy ? tr('Đang lưu...', 'Saving...', '保存中...') : resolvedConfirmLabel}
           </button>
         </div>
       </div>

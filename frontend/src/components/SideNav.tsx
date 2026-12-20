@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 import { RobotIcon } from '../icons/RobotIcon';
 import { CodexIcon } from '../icons/CodexIcon';
+import { useI18n } from '../utils/i18n';
 
 export type NavPage = 'dashboard' | 'codex' | 'antigravity' | 'mcp' | 'settings';
 
@@ -20,8 +21,8 @@ interface SideNavProps {
   language?: string;
 }
 
-export function SideNav({ page, setPage, onOpenLogs, collapsed, onToggleCollapsed, language = 'vi' }: SideNavProps) {
-  const en = language === 'en';
+export function SideNav({ page, setPage, onOpenLogs, collapsed, onToggleCollapsed }: SideNavProps) {
+  const { tr } = useI18n();
   return (
     <>
       <nav
@@ -32,11 +33,11 @@ export function SideNav({ page, setPage, onOpenLogs, collapsed, onToggleCollapse
             type="button"
             className={`nav-item${page === 'dashboard' ? ' active' : ''}`}
             onClick={() => setPage('dashboard')}
-            title={en ? 'Dashboard' : 'Bảng điều khiển'}
+            title={tr('Bảng điều khiển', 'Dashboard', '仪表盘')}
           >
             <GaugeCircle size={18} />
             <span className="nav-item-text" aria-hidden={collapsed || undefined}>
-              {en ? 'Dashboard' : 'Bảng điều khiển'}
+              {tr('Bảng điều khiển', 'Dashboard', '仪表盘')}
             </span>
           </button>
 
@@ -82,11 +83,11 @@ export function SideNav({ page, setPage, onOpenLogs, collapsed, onToggleCollapse
             type="button"
             className="nav-item"
             onClick={onOpenLogs}
-            title={en ? 'Logs' : 'Nhật ký'}
+            title={tr('Nhật ký', 'Logs', '日志')}
           >
             <FileText size={16} />
             <span className="nav-item-text" aria-hidden={collapsed || undefined}>
-              {en ? 'Logs' : 'Nhật ký'}
+              {tr('Nhật ký', 'Logs', '日志')}
             </span>
           </button>
 
@@ -94,11 +95,11 @@ export function SideNav({ page, setPage, onOpenLogs, collapsed, onToggleCollapse
             type="button"
             className={`nav-item${page === 'settings' ? ' active' : ''}`}
             onClick={() => setPage('settings')}
-            title={en ? 'Settings' : 'Cài đặt'}
+            title={tr('Cài đặt', 'Settings', '设置')}
           >
             <Settings size={16} />
             <span className="nav-item-text" aria-hidden={collapsed || undefined}>
-              {en ? 'Settings' : 'Cài đặt'}
+              {tr('Cài đặt', 'Settings', '设置')}
             </span>
           </button>
         </div>
@@ -108,7 +109,11 @@ export function SideNav({ page, setPage, onOpenLogs, collapsed, onToggleCollapse
         type="button"
         className={`side-nav-classic-handle${collapsed ? ' side-nav-classic-handle-collapsed' : ''}`}
         onClick={onToggleCollapsed}
-        title={collapsed ? (en ? 'Expand navigation' : 'Mở rộng thanh điều hướng') : (en ? 'Collapse navigation' : 'Thu gọn thanh điều hướng')}
+        title={
+          collapsed
+            ? tr('Mở rộng thanh điều hướng', 'Expand navigation', '展开导航栏')
+            : tr('Thu gọn thanh điều hướng', 'Collapse navigation', '收起导航栏')
+        }
         style={{ top: 56 }}
       >
         {collapsed ? <PanelLeftOpen size={14} /> : <PanelLeftClose size={14} />}

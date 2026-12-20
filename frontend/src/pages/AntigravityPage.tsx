@@ -68,6 +68,7 @@ import {
   type SwitchHistoryEntryDTO,
 } from '../api';
 import { usePersistentState } from '../utils/usePersistentState';
+import { useI18n } from '../utils/i18n';
 
 interface AntigravityPageProps {
   accounts: AntigravityAccountDTO[];
@@ -169,6 +170,7 @@ export function AntigravityPage({
   onReload,
   onToast,
 }: AntigravityPageProps) {
+  const { tr } = useI18n();
   const initialSubTab = (() => {
     const s = new URLSearchParams(window.location.search).get('sub');
     if (s === 'usage' || s === 'instances' || s === 'wakeup' || s === 'verification') return s;
@@ -258,11 +260,11 @@ export function AntigravityPage({
       { value: 'PRO', label: `PRO (${c.PRO})` },
       { value: 'ULTRA', label: `ULTRA (${c.ULTRA})` },
       { value: 'FREE', label: `FREE (${c.FREE})` },
-      { value: 'VERIFICATION_REQUIRED', label: `Yêu cầu xác minh (${c.VERIFICATION_REQUIRED})` },
-      { value: 'TOS_VIOLATION', label: `Vi phạm TOS (${c.TOS_VIOLATION})` },
-      { value: 'UNKNOWN', label: `Không rõ (${c.UNKNOWN})` },
+      { value: 'VERIFICATION_REQUIRED', label: `${tr('Yêu cầu xác minh', 'Verification required', '需要验证')} (${c.VERIFICATION_REQUIRED})` },
+      { value: 'TOS_VIOLATION', label: `${tr('Vi phạm TOS', 'TOS violation', '违反 TOS')} (${c.TOS_VIOLATION})` },
+      { value: 'UNKNOWN', label: `${tr('Không rõ', 'Unknown', '未知')} (${c.UNKNOWN})` },
     ];
-  }, [accounts]);
+  }, [accounts, tr]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -318,13 +320,13 @@ export function AntigravityPage({
           ? `PRO (${proCount})`
           : `FREE (${freeCount})`;
     return {
-      activeEmail: active ? maskEmail(active.email, maskEmails) : 'Chưa kích hoạt',
+      activeEmail: active ? maskEmail(active.email, maskEmails) : tr('Chưa kích hoạt', 'Not active', '未激活'),
       okCount,
       errCount,
       left,
-      right: `${accounts.length} Acc · ${totalGemWeek}%`,
+      right: `${accounts.length} ${tr('Acc', 'Acc', '个账号')} · ${totalGemWeek}%`,
     };
-  }, [accounts, maskEmails]);
+  }, [accounts, maskEmails, tr]);
 
   const allSelected = filtered.length > 0 && filtered.every((a) => selected.has(a.email));
 
@@ -348,9 +350,9 @@ export function AntigravityPage({
     try {
       const res = await api.agRefreshAll();
       await onReload();
-      onToast(res.message || 'Đã làm mới toàn bộ tài khoản Antigravity');
+      onToast(res.message || tr('Đã làm mới toàn bộ tài khoản Antigravity', 'Refreshed all Antigravity accounts', '已刷新所有 Antigravity 账号'));
     } catch (e: any) {
-      onToast(`Lỗi làm mới: ${e?.message || e}`);
+      onToast(`${tr('Lỗi làm mới', 'Refresh error', '刷新失败')}: ${e?.message || e}`);
     } finally {
       const wait = Math.max(0, 650 - (Date.now() - started));
       window.setTimeout(() => setRefreshingAll(false), wait);
@@ -363,9 +365,9 @@ export function AntigravityPage({
     try {
       const res = await api.agSwitch(email);
       await onReload();
-      onToast(res.message || `Đã chuyển sang ${email}`);
+      onToast(res.message || tr(`Đã chuyển sang ${email}`, `Switched to ${email}`, `已切换到 ${email}`));
     } catch (e: any) {
-      onToast(`Chuyển thất bại: ${e?.message || e}`);
+      onToast(`${tr('Chuyển thất bại', 'Switch failed', '切换失败')}: ${e?.message || e}`);
     } finally {
       setBusyEmail(null);
     }
@@ -376,9 +378,9 @@ export function AntigravityPage({
     try {
       const res = await api.agRefreshOne(email);
       await onReload();
-      onToast(res.message || `Đã cập nhật hạn mức ${email}`);
+      onToast(res.message || tr(`Đã cập nhật hạn mức ${email}`, `Updated quota for ${email}`, `已更新 ${email} 的配额`));
     } catch (e: any) {
-      onToast(`Lỗi cập nhật: ${e?.message || e}`);
+      onToast(`${tr('Lỗi cập nhật', 'Update error', '更新失败')}: ${e?.message || e}`);
     } finally {
       setBusyEmail(null);
     }
@@ -389,9 +391,13 @@ export function AntigravityPage({
     try {
       await api.agToggleDisabled(acc.email, !acc.disabled);
       await onReload();
-      onToast(acc.disabled ? `Đã bật ${acc.email}` : `Đã tắt ${acc.email}`);
+      onToast(
+        acc.disabled
+          ? tr(`Đã bật ${acc.email}`, `Enabled ${acc.email}`, `已启用 ${acc.email}`)
+          : tr(`Đã tắt ${acc.email}`, `Disabled ${acc.email}`, `已禁用 ${acc.email}`),
+      );
     } catch (e: any) {
-      onToast(`Lỗi: ${e?.message || e}`);
+      onToast(`${tr('Lỗi', 'Error', '错误')}: ${e?.message || e}`);
     } finally {
       setBusyEmail(null);
     }
@@ -399,9 +405,13 @@ export function AntigravityPage({
 
   const handleDelete = (email: string) => {
     setConfirmState({
-      title: 'Xóa tài khoản Antigravity',
-      message: `Bạn có chắc muốn xóa tài khoản ${email} khỏi switchacc?\nTài khoản sẽ được chuyển vào Thùng rác để có thể khôi phục sau.`,
-      confirmLabel: 'Xóa tài khoản',
+      title: tr('Xóa tài khoản Antigravity', 'Delete Antigravity Account', '删除 Antigravity 账号'),
+      message: tr(
+        `Bạn có chắc muốn xóa tài khoản ${email} khỏi switchacc?\nTài khoản sẽ được chuyển vào Thùng rác để có thể khôi phục sau.`,
+        `Are you sure you want to delete ${email} from switchacc?\nThe account will be moved to Trash and can be restored later.`,
+        `确定要从 switchacc 中删除账号 ${email} 吗？\n该账号将被移至回收站，之后可随时恢复。`,
+      ),
+      confirmLabel: tr('Xóa tài khoản', 'Delete Account', '删除账号'),
       onConfirm: async () => {
         setBusyEmail(email);
         try {
@@ -412,9 +422,9 @@ export function AntigravityPage({
             return next;
           });
           await onReload();
-          onToast(`Đã xóa ${email}`);
+          onToast(tr(`Đã xóa ${email}`, `Deleted ${email}`, `已删除 ${email}`));
         } catch (e: any) {
-          onToast(`Xóa thất bại: ${e?.message || e}`);
+          onToast(`${tr('Xóa thất bại', 'Delete failed', '删除失败')}: ${e?.message || e}`);
         } finally {
           setBusyEmail(null);
           setConfirmState(null);
@@ -427,12 +437,16 @@ export function AntigravityPage({
     try {
       const res = await api.agExport(ids);
       setExportModal({
-        title: `Xuất JSON Antigravity (${res.count} tài khoản)`,
+        title: tr(
+          `Xuất JSON Antigravity (${res.count} tài khoản)`,
+          `Export Antigravity JSON (${res.count} accounts)`,
+          `导出 Antigravity JSON（${res.count} 个账号）`,
+        ),
         json: res.json,
         filename: `antigravity_${label}.json`,
       });
     } catch (e: any) {
-      onToast(`Xuất JSON lỗi: ${e?.message || e}`);
+      onToast(`${tr('Xuất JSON lỗi', 'JSON export error', '导出 JSON 失败')}: ${e?.message || e}`);
     }
   };
 
@@ -442,7 +456,7 @@ export function AntigravityPage({
       setHistoryItems(res.items || []);
       setHistoryOpen(true);
     } catch (e: any) {
-      onToast(`Lỗi đọc lịch sử: ${e?.message || e}`);
+      onToast(`${tr('Lỗi đọc lịch sử', 'Failed to load history', '读取历史记录失败')}: ${e?.message || e}`);
     }
   };
 
@@ -455,9 +469,15 @@ export function AntigravityPage({
         await api.agRefreshOne(email);
       }
       await onReload();
-      onToast(`Đã làm mới ${ids.length} tài khoản đã chọn`);
+      onToast(
+        tr(
+          `Đã làm mới ${ids.length} tài khoản đã chọn`,
+          `Refreshed ${ids.length} selected accounts`,
+          `已刷新所选的 ${ids.length} 个账号`,
+        ),
+      );
     } catch (e: any) {
-      onToast(`Lỗi làm mới hàng loạt: ${e?.message || e}`);
+      onToast(`${tr('Lỗi làm mới hàng loạt', 'Batch refresh error', '批量刷新失败')}: ${e?.message || e}`);
     } finally {
       setRefreshingAll(false);
     }
@@ -467,9 +487,13 @@ export function AntigravityPage({
     const ids = Array.from(selected);
     if (ids.length === 0) return;
     setConfirmState({
-      title: 'Xóa nhiều tài khoản Antigravity',
-      message: `Bạn có chắc muốn xóa ${ids.length} tài khoản Antigravity đã chọn?\nCác tài khoản sẽ được chuyển vào Thùng rác.`,
-      confirmLabel: `Xóa ${ids.length} tài khoản`,
+      title: tr('Xóa nhiều tài khoản Antigravity', 'Delete Multiple Antigravity Accounts', '批量删除 Antigravity 账号'),
+      message: tr(
+        `Bạn có chắc muốn xóa ${ids.length} tài khoản Antigravity đã chọn?\nCác tài khoản sẽ được chuyển vào Thùng rác.`,
+        `Are you sure you want to delete ${ids.length} selected Antigravity accounts?\nThey will be moved to Trash.`,
+        `确定要删除所选的 ${ids.length} 个 Antigravity 账号吗？\n这些账号将被移至回收站。`,
+      ),
+      confirmLabel: tr(`Xóa ${ids.length} tài khoản`, `Delete ${ids.length} Accounts`, `删除 ${ids.length} 个账号`),
       onConfirm: async () => {
         for (const email of ids) {
           try {
@@ -480,7 +504,7 @@ export function AntigravityPage({
         }
         setSelected(new Set());
         await onReload();
-        onToast(`Đã xóa ${ids.length} tài khoản`);
+        onToast(tr(`Đã xóa ${ids.length} tài khoản`, `Deleted ${ids.length} accounts`, `已删除 ${ids.length} 个账号`));
         setConfirmState(null);
       },
     });
@@ -501,7 +525,7 @@ export function AntigravityPage({
         if (st.status === 'success') {
           setOauthState({ status: 'success', email: st.email, message: st.message });
           await onReload();
-          onToast(st.message || `Đã thêm tài khoản ${st.email || ''}`);
+          onToast(st.message || tr(`Đã thêm tài khoản ${st.email || ''}`, `Added account ${st.email || ''}`, `已添加账号 ${st.email || ''}`));
         } else if (st.status === 'error') {
           setOauthState({ status: 'error', email: st.email, message: st.message });
         }
@@ -517,14 +541,22 @@ export function AntigravityPage({
 
   const handleStartOAuth = async () => {
     setSubmitting(true);
-    setOauthState({ status: 'pending', message: 'Đang chờ xác thực tài khoản Google trên trình duyệt...' });
+    setOauthState({
+      status: 'pending',
+      message: tr(
+        'Đang chờ xác thực tài khoản Google trên trình duyệt...',
+        'Waiting for Google account authentication in browser...',
+        '正在等待浏览器中的 Google 账号授权...',
+      ),
+    });
     try {
       const res = await api.agStartOAuth(oauthEmail.trim());
       if (res.authUrl) setOauthUrl(res.authUrl);
-      onToast(res.message || 'Đã mở trình duyệt đăng nhập OAuth Google');
+      onToast(res.message || tr('Đã mở trình duyệt đăng nhập OAuth Google', 'Opened browser for Google OAuth sign-in', '已打开浏览器进行 Google OAuth 登录'));
     } catch (e: any) {
-      setOauthState({ status: 'error', message: `Lỗi OAuth: ${e?.message || e}` });
-      onToast(`Lỗi OAuth: ${e?.message || e}`);
+      const errMsg = `${tr('Lỗi OAuth', 'OAuth error', 'OAuth 错误')}: ${e?.message || e}`;
+      setOauthState({ status: 'error', message: errMsg });
+      onToast(errMsg);
     } finally {
       setSubmitting(false);
     }
@@ -536,9 +568,9 @@ export function AntigravityPage({
       const res = await api.agAddCurrent();
       await onReload();
       setAddOpen(false);
-      onToast(res.message || 'Đã thu thập phiên Antigravity hiện tại');
+      onToast(res.message || tr('Đã thu thập phiên Antigravity hiện tại', 'Captured current Antigravity session', '已捕获当前 Antigravity 会话'));
     } catch (e: any) {
-      onToast(`Lỗi: ${e?.message || e}`);
+      onToast(`${tr('Lỗi', 'Error', '错误')}: ${e?.message || e}`);
     } finally {
       setSubmitting(false);
     }
@@ -552,19 +584,25 @@ export function AntigravityPage({
         await onReload();
         setTokenBatchInput('');
         setAddOpen(false);
-        onToast(res.message || 'Đã nhập danh sách tài khoản');
+        onToast(res.message || tr('Đã nhập danh sách tài khoản', 'Imported account list', '已导入账号列表'));
       } else if (importEmail.trim() && importToken.trim()) {
         const res = await api.agImportToken(importEmail.trim(), importToken.trim());
         await onReload();
         setImportEmail('');
         setImportToken('');
         setAddOpen(false);
-        onToast(res.message || 'Đã lưu tài khoản thành công');
+        onToast(res.message || tr('Đã lưu tài khoản thành công', 'Saved account successfully', '已成功保存账号'));
       } else {
-        onToast('Nhập Email + Refresh Token hoặc dán JSON / danh sách email|token');
+        onToast(
+          tr(
+            'Nhập Email + Refresh Token hoặc dán JSON / danh sách email|token',
+            'Enter Email + Refresh Token or paste JSON / email|token list',
+            '请输入邮箱 + Refresh Token，或粘贴 JSON / email|token 列表',
+          ),
+        );
       }
     } catch (e: any) {
-      onToast(`Lỗi nhập: ${e?.message || e}`);
+      onToast(`${tr('Lỗi nhập', 'Import error', '导入失败')}: ${e?.message || e}`);
     } finally {
       setSubmitting(false);
     }
@@ -575,9 +613,10 @@ export function AntigravityPage({
     try {
       const res = await api.agScanChrome();
       setChromeCands(res.candidates || []);
-      onToast(`Quét thấy ${(res.candidates || []).length} hồ sơ Chrome`);
+      const count = (res.candidates || []).length;
+      onToast(tr(`Quét thấy ${count} hồ sơ Chrome`, `Found ${count} Chrome profiles`, `扫描到 ${count} 个 Chrome 配置文件`));
     } catch (e: any) {
-      onToast(`Quét Chrome lỗi: ${e?.message || e}`);
+      onToast(`${tr('Quét Chrome lỗi', 'Chrome scan error', '扫描 Chrome 失败')}: ${e?.message || e}`);
     } finally {
       setScanningChrome(false);
     }
@@ -591,9 +630,9 @@ export function AntigravityPage({
       const res = await api.agImportBatch(text);
       await onReload();
       setAddOpen(false);
-      onToast(res.message || 'Đã nhập từ file JSON');
+      onToast(res.message || tr('Đã nhập từ file JSON', 'Imported from JSON file', '已从 JSON 文件导入'));
     } catch (e: any) {
-      onToast(`Lỗi đọc file: ${e?.message || e}`);
+      onToast(`${tr('Lỗi đọc file', 'File read error', '读取文件失败')}: ${e?.message || e}`);
     } finally {
       setSubmitting(false);
     }
@@ -611,15 +650,15 @@ export function AntigravityPage({
       <header className="account-page-header">
         <div className="page-top-strip">
           <div className="page-top-strip-left">
-            <span className="page-top-strip-label">Quản lý tài khoản</span>
+            <span className="page-top-strip-label">{tr('Quản lý tài khoản', 'Account Manager', '账号管理')}</span>
           </div>
           <div className="page-top-strip-right">
             <div className="ag-installed-version-badge">
               <span className={`switchacc-dot ${ideOnline ? 'green' : 'amber'}`} />
-              <span>IDE: {ideOnline ? 'Online' : 'Offline'}</span>
+              <span>IDE: {ideOnline ? tr('Online', 'Online', '在线') : tr('Offline', 'Offline', '离线')}</span>
               <span style={{ opacity: 0.35 }}>|</span>
               <span className={`switchacc-dot ${cliOnline ? 'green' : 'amber'}`} />
-              <span>CLI: {cliOnline ? 'Running' : 'Idle'}</span>
+              <span>CLI: {cliOnline ? tr('Running', 'Running', '运行中') : tr('Idle', 'Idle', '空闲')}</span>
             </div>
           </div>
         </div>
@@ -640,7 +679,7 @@ export function AntigravityPage({
               <span className="tab-icon">
                 <RobotIcon size={15} />
               </span>
-              <span>Tổng quan tài khoản</span>
+              <span>{tr('Tổng quan tài khoản', 'Account Overview', '账号概览')}</span>
             </button>
             <button
               type="button"
@@ -648,7 +687,7 @@ export function AntigravityPage({
               onClick={() => setSubTab('usage')}
             >
               <BarChart3 className="tab-icon" size={14} />
-              <span>Mức dùng phiên</span>
+              <span>{tr('Mức dùng phiên', 'Session Usage', '会话用量')}</span>
             </button>
             <button
               type="button"
@@ -656,7 +695,7 @@ export function AntigravityPage({
               onClick={() => setSubTab('instances')}
             >
               <Layers className="tab-icon" size={14} />
-              <span>Nhiều phiên bản</span>
+              <span>{tr('Nhiều phiên bản', 'Instances', '多实例')}</span>
             </button>
             <button
               type="button"
@@ -664,7 +703,7 @@ export function AntigravityPage({
               onClick={() => setSubTab('wakeup')}
             >
               <AlarmClock className="tab-icon" size={14} />
-              <span>Nhiệm vụ đánh thức</span>
+              <span>{tr('Nhiệm vụ đánh thức', 'Wakeup Tasks', '唤醒任务')}</span>
             </button>
             <button
               type="button"
@@ -672,7 +711,7 @@ export function AntigravityPage({
               onClick={() => setSubTab('verification')}
             >
               <ShieldCheck className="tab-icon" size={14} />
-              <span>Yêu cầu xác minh</span>
+              <span>{tr('Yêu cầu xác minh', 'Verification', '验证要求')}</span>
             </button>
           </div>
         </div>
@@ -733,7 +772,7 @@ export function AntigravityPage({
             <Search size={16} className="search-icon" />
             <input
               type="text"
-              placeholder="Tìm kiếm tài khoản..."
+              placeholder={tr('Tìm kiếm tài khoản...', 'Search accounts...', '搜索账号...')}
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
@@ -744,7 +783,7 @@ export function AntigravityPage({
               type="button"
               className={`view-btn${viewMode === 'compact' ? ' active' : ''}`}
               onClick={() => setViewMode('compact')}
-              title="Chế độ thu gọn"
+              title={tr('Chế độ thu gọn', 'Compact view', '紧凑视图')}
             >
               <Rows3 size={15} />
             </button>
@@ -752,7 +791,7 @@ export function AntigravityPage({
               type="button"
               className={`view-btn${viewMode === 'list' ? ' active' : ''}`}
               onClick={() => setViewMode('list')}
-              title="Chế độ danh sách"
+              title={tr('Chế độ danh sách', 'List view', '列表视图')}
             >
               <List size={15} />
             </button>
@@ -760,7 +799,7 @@ export function AntigravityPage({
               type="button"
               className={`view-btn${viewMode === 'grid' ? ' active' : ''}`}
               onClick={() => setViewMode('grid')}
-              title="Chế độ lưới"
+              title={tr('Chế độ lưới', 'Grid view', '网格视图')}
             >
               <LayoutGrid size={15} />
             </button>
@@ -769,8 +808,8 @@ export function AntigravityPage({
           <MultiSelectFilterDropdown
             options={tierOptions}
             selectedValues={filterTypes}
-            allLabel={`Tất cả (${accounts.length})`}
-            filterLabel="Lọc"
+            allLabel={tr(`Tất cả (${accounts.length})`, `All (${accounts.length})`, `全部 (${accounts.length})`)}
+            filterLabel={tr('Lọc', 'Filter', '筛选')}
             onToggleValue={(v) =>
               setFilterTypes((prev) => (prev.includes(v) ? prev.filter((x) => x !== v) : [...prev, v]))
             }
@@ -792,22 +831,26 @@ export function AntigravityPage({
             className="switchacc-toolbar-select"
             value={sortBy}
             onChange={(e) => setSortBy(e.target.value as any)}
-            title="Sắp xếp tài khoản"
+            title={tr('Sắp xếp tài khoản', 'Sort accounts', '排序账号')}
           >
-            <option value="overall">Theo tổng hạn mức</option>
-            <option value="gemini">Theo hạn mức Gemini</option>
-            <option value="claude">Theo hạn mức Claude</option>
-            <option value="gemini_reset">Theo thời gian đặt lại Gemini</option>
-            <option value="claude_reset">Theo thời gian đặt lại Claude</option>
-            <option value="switched">Theo lần chuyển gần nhất</option>
-            <option value="email">Theo Email</option>
+            <option value="overall">{tr('Theo tổng hạn mức', 'By Total Quota', '按总配额')}</option>
+            <option value="gemini">{tr('Theo hạn mức Gemini', 'By Gemini Quota', '按 Gemini 配额')}</option>
+            <option value="claude">{tr('Theo hạn mức Claude', 'By Claude Quota', '按 Claude 配额')}</option>
+            <option value="gemini_reset">{tr('Theo thời gian đặt lại Gemini', 'By Gemini Reset Time', '按 Gemini 重置时间')}</option>
+            <option value="claude_reset">{tr('Theo thời gian đặt lại Claude', 'By Claude Reset Time', '按 Claude 重置时间')}</option>
+            <option value="switched">{tr('Theo lần chuyển gần nhất', 'By Last Switched', '按最近切换时间')}</option>
+            <option value="email">{tr('Theo Email', 'By Email', '按邮箱')}</option>
           </select>
 
           <button
             type="button"
             className="btn btn-secondary icon-only"
             onClick={() => setSortDir((d) => (d === 'desc' ? 'asc' : 'desc'))}
-            title={sortDir === 'desc' ? 'Đang giảm dần - bấm để tăng dần' : 'Đang tăng dần - bấm để giảm dần'}
+            title={
+              sortDir === 'desc'
+                ? tr('Đang giảm dần - bấm để tăng dần', 'Descending - click for ascending', '当前降序 - 点击切换升序')
+                : tr('Đang tăng dần - bấm để giảm dần', 'Ascending - click for descending', '当前升序 - 点击切换降序')
+            }
           >
             {sortDir === 'desc' ? <ArrowDown size={15} /> : <ArrowUp size={15} />}
           </button>
@@ -818,17 +861,17 @@ export function AntigravityPage({
             type="button"
             className={`switchacc-auto-pill${autoSwitch ? ' active' : ''}`}
             onClick={onToggleAutoSwitch}
-            title="Tự động chuyển tài khoản khi hết hạn mức"
+            title={tr('Tự động chuyển tài khoản khi hết hạn mức', 'Auto-switch account when quota runs out', '配额耗尽时自动切换账号')}
           >
             <span className={`switchacc-dot${autoSwitch ? ' green' : ''}`} />
-            <span>Auto-Switch: {autoSwitch ? 'Bật' : 'Tắt'}</span>
+            <span>Auto-Switch: {autoSwitch ? tr('Bật', 'On', '开启') : tr('Tắt', 'Off', '关闭')}</span>
           </button>
 
           <button
             type="button"
             className="btn btn-primary icon-only"
             onClick={() => setAddOpen(true)}
-            title="Thêm tài khoản Antigravity"
+            title={tr('Thêm tài khoản Antigravity', 'Add Antigravity account', '添加 Antigravity 账号')}
           >
             <Plus size={16} />
           </button>
@@ -838,7 +881,7 @@ export function AntigravityPage({
             className="btn btn-secondary icon-only"
             onClick={handleRefreshAll}
             disabled={refreshingAll}
-            title="Làm mới tất cả hạn mức"
+            title={tr('Làm mới tất cả hạn mức', 'Refresh all quotas', '刷新所有配额')}
           >
             <RefreshCw size={15} className={refreshingAll ? 'loading-spinner' : ''} />
           </button>
@@ -847,7 +890,11 @@ export function AntigravityPage({
             type="button"
             className="btn btn-secondary icon-only"
             onClick={onToggleMask}
-            title={maskEmails ? 'Hiện đầy đủ email' : 'Ẩn email (chế độ riêng tư)'}
+            title={
+              maskEmails
+                ? tr('Hiện đầy đủ email', 'Show full emails', '显示完整邮箱')
+                : tr('Ẩn email (chế độ riêng tư)', 'Mask emails (privacy mode)', '隐藏邮箱（隐私模式）')
+            }
           >
             {maskEmails ? <EyeOff size={15} /> : <Eye size={15} />}
           </button>
@@ -856,7 +903,11 @@ export function AntigravityPage({
             type="button"
             className="btn btn-secondary icon-only"
             onClick={() => void handleExport(Array.from(selected), selected.size > 0 ? 'selected' : 'all')}
-            title={selected.size > 0 ? `Xuất ${selected.size} tài khoản đã chọn` : 'Xuất toàn bộ JSON'}
+            title={
+              selected.size > 0
+                ? tr(`Xuất ${selected.size} tài khoản đã chọn`, `Export ${selected.size} selected accounts`, `导出所选的 ${selected.size} 个账号`)
+                : tr('Xuất toàn bộ JSON', 'Export all as JSON', '导出全部 JSON')
+            }
           >
             <Upload size={15} />
           </button>
@@ -865,7 +916,7 @@ export function AntigravityPage({
             type="button"
             className="btn btn-secondary icon-only"
             onClick={() => void api.openFolder('ag')}
-            title="Mở thư mục kho tài khoản"
+            title={tr('Mở thư mục kho tài khoản', 'Open account store folder', '打开账号存储文件夹')}
           >
             <FolderOpen size={15} />
           </button>
@@ -874,7 +925,7 @@ export function AntigravityPage({
             type="button"
             className="btn btn-secondary icon-only"
             onClick={() => void handleOpenHistory()}
-            title="Lịch sử chuyển tài khoản"
+            title={tr('Lịch sử chuyển tài khoản', 'Account switch history', '账号切换历史')}
           >
             <History size={15} />
           </button>
@@ -883,7 +934,7 @@ export function AntigravityPage({
             type="button"
             className={`btn btn-secondary icon-only${showQuickSettings ? ' active' : ''}`}
             onClick={() => setShowQuickSettings((v) => !v)}
-            title="Bật/Tắt thanh thiết lập Antigravity Desktop"
+            title={tr('Bật/Tắt thanh thiết lập Antigravity Desktop', 'Toggle Antigravity Desktop quick settings bar', '显示/隐藏 Antigravity Desktop 快捷设置栏')}
           >
             <SlidersHorizontal size={15} />
           </button>
@@ -901,20 +952,20 @@ export function AntigravityPage({
       <div className="switchacc-select-bar">
         <label className="switchacc-select-all">
           <input type="checkbox" checked={allSelected} onChange={toggleSelectAll} />
-          <span>Chọn tất cả</span>
+          <span>{tr('Chọn tất cả', 'Select All', '全选')}</span>
         </label>
 
-        <span className="switchacc-count-pill">Tất cả {filtered.length}</span>
+        <span className="switchacc-count-pill">{tr(`Tất cả ${filtered.length}`, `All ${filtered.length}`, `全部 ${filtered.length}`)}</span>
 
         <div className="switchacc-batch-actions">
           {selected.size > 0 && (
             <>
               <span style={{ fontSize: 12, color: 'var(--text-info)', fontWeight: 600 }}>
-                Đã chọn {selected.size}
+                {tr(`Đã chọn ${selected.size}`, `${selected.size} selected`, `已选 ${selected.size}`)}
               </span>
               <button type="button" className="btn btn-secondary btn-sm" onClick={() => void handleBatchRefresh()}>
                 <RefreshCw size={13} />
-                <span>Làm mới</span>
+                <span>{tr('Làm mới', 'Refresh', '刷新')}</span>
               </button>
               <button
                 type="button"
@@ -922,11 +973,11 @@ export function AntigravityPage({
                 onClick={() => void handleExport(Array.from(selected), 'selected')}
               >
                 <Upload size={13} />
-                <span>Xuất JSON</span>
+                <span>{tr('Xuất JSON', 'Export JSON', '导出 JSON')}</span>
               </button>
               <button type="button" className="btn btn-secondary btn-sm" onClick={() => void handleBatchDelete()}>
                 <Trash2 size={13} />
-                <span>Xóa</span>
+                <span>{tr('Xóa', 'Delete', '删除')}</span>
               </button>
             </>
           )}
@@ -934,10 +985,10 @@ export function AntigravityPage({
             type="button"
             className="btn btn-secondary btn-sm"
             onClick={() => setRecycleOpen(true)}
-            title="Mở thùng rác tài khoản đã xóa"
+            title={tr('Mở thùng rác tài khoản đã xóa', 'Open deleted accounts trash', '打开已删除账号回收站')}
           >
             <Trash2 size={13} />
-            <span>Thùng rác{recycleCount > 0 ? ` (${recycleCount})` : ''}</span>
+            <span>{tr('Thùng rác', 'Trash', '回收站')}{recycleCount > 0 ? ` (${recycleCount})` : ''}</span>
           </button>
         </div>
       </div>
@@ -948,7 +999,7 @@ export function AntigravityPage({
             {(() => {
               const groups = new Map<string, AntigravityAccountDTO[]>();
               for (const acc of filtered) {
-                const key = acc.tags && acc.tags.length > 0 ? acc.tags[0] : 'Chưa gắn thẻ';
+                const key = acc.tags && acc.tags.length > 0 ? acc.tags[0] : tr('Chưa gắn thẻ', 'Untagged', '未分组');
                 const list = groups.get(key) || [];
                 list.push(acc);
                 groups.set(key, list);
@@ -964,7 +1015,7 @@ export function AntigravityPage({
                       <div key={acc.email} className={`account-card${acc.isCurrent ? ' current' : ''}`}>
                         <div className="card-top">
                           <span className="account-email">{maskEmail(acc.email, maskEmails)}</span>
-                          {acc.isCurrent && <span className="current-tag">Hiện tại</span>}
+                          {acc.isCurrent && <span className="current-tag">{tr('Hiện tại', 'Active', '当前')}</span>}
                           <span className={`tier-badge ${tierClass(acc.tier)}`}>{(acc.tier || 'FREE').toUpperCase()}</span>
                         </div>
                         <div className="card-quota-grid antigravity-card-quota">
@@ -972,7 +1023,7 @@ export function AntigravityPage({
                             <div className="ag-quota-family">
                               <span className="ag-quota-family-name" data-family="Gemini">Gemini</span>
                               <QuotaCell label="5h" bucket={acc.gemini5h} />
-                              <QuotaCell label="Tuần" bucket={acc.geminiWeekly} />
+                              <QuotaCell label={tr('Tuần', 'Weekly', '每周')} bucket={acc.geminiWeekly} />
                             </div>
                           </div>
                         </div>
@@ -990,29 +1041,29 @@ export function AntigravityPage({
         >
           {/* Common Port / Pool Monitor Card (preserves 100% native Antigravity switch mechanism) */}
           <ProviderGatewayCard
-            title="Cổng chung"
-            badgeText="Giám sát phiên"
+            title={tr('Cổng chung', 'Common Gateway', '公共网关')}
+            badgeText={tr('Giám sát phiên', 'Session Monitor', '会话监控')}
             running={ideOnline || cliOnline}
-            runningLabel={ideOnline || cliOnline ? 'Đang chạy' : 'Chờ phiên'}
+            runningLabel={ideOnline || cliOnline ? tr('Đang chạy', 'Running', '运行中') : tr('Chờ phiên', 'Waiting', '等待会话')}
             endpoint={gwEndpoint}
-            endpointScope="Cục bộ"
-            keyLabel="Phiên đang chạy"
+            endpointScope={tr('Cục bộ', 'Local', '本地')}
+            keyLabel={tr('Phiên đang chạy', 'Active Session', '当前会话')}
             keyValue={gwStats.activeEmail}
-            subLabel="Đồng bộ Auth"
+            subLabel={tr('Đồng bộ Auth', 'Auth Sync', '认证同步')}
             subValue="Antigravity IDE / CLI (accounts_store)"
             poolSummaryLeft={gwStats.left}
             poolSummaryRight={gwStats.right}
             okCount={gwStats.okCount}
             errCount={gwStats.errCount}
-            scopeNote="Phạm vi truy cập: Chỉ cục bộ"
+            scopeNote={tr('Phạm vi truy cập: Chỉ cục bộ', 'Access Scope: Local Only', '访问范围：仅限本地')}
             autoSwitch={autoSwitch}
             onAddAccount={() => setCollectionOpen(true)}
             onOpenFolder={async () => {
               try {
                 const res = await api.openTerminal('ag');
-                onToast(res.message || 'Đã mở Antigravity CLI');
+                onToast(res.message || tr('Đã mở Antigravity CLI', 'Opened Antigravity CLI', '已打开 Antigravity CLI'));
               } catch (e: any) {
-                onToast(e?.message || 'Không thể mở terminal');
+                onToast(e?.message || tr('Không thể mở terminal', 'Could not open terminal', '无法打开终端'));
               }
             }}
             onOpenPoolPanel={() => setPoolHealthOpen(true)}
@@ -1021,9 +1072,9 @@ export function AntigravityPage({
             onLaunchApp={async () => {
               try {
                 const res = await api.launchApp('ag');
-                onToast(res.message || 'Đã khởi chạy Antigravity');
+                onToast(res.message || tr('Đã khởi chạy Antigravity', 'Launched Antigravity', '已启动 Antigravity'));
               } catch (e: any) {
-                onToast(e?.message || 'Không thể khởi chạy Antigravity');
+                onToast(e?.message || tr('Không thể khởi chạy Antigravity', 'Could not launch Antigravity', '无法启动 Antigravity'));
               }
             }}
             onRefreshAll={() => void handleRefreshAll()}
@@ -1050,12 +1101,12 @@ export function AntigravityPage({
                   <span className="account-email" title={maskEmail(acc.email, maskEmails)}>
                     {maskEmail(acc.email, maskEmails)}
                   </span>
-                  {acc.isCurrent && <span className="current-tag">Hiện tại</span>}
-                  {acc.disabled && <span className="status-pill disabled">Đã tắt</span>}
+                  {acc.isCurrent && <span className="current-tag">{tr('Hiện tại', 'Active', '当前')}</span>}
+                  {acc.disabled && <span className="status-pill disabled">{tr('Đã tắt', 'Disabled', '已禁用')}</span>}
                   {acc.isForbidden && (
                     <span
                       className="status-pill forbidden"
-                      title={acc.warningDetail || 'API trả về 403 Forbidden'}
+                      title={acc.warningDetail || tr('API trả về 403 Forbidden', 'API returned 403 Forbidden', 'API 返回 403 Forbidden')}
                       onClick={() => setErrorModalAcc(acc)}
                       style={{ cursor: 'pointer' }}
                     >
@@ -1075,14 +1126,14 @@ export function AntigravityPage({
                       style={{ cursor: 'pointer' }}
                     >
                       <AlertTriangle size={11} />
-                      <span>{acc.warningTitle || 'Cảnh báo'}</span>
+                      <span>{acc.warningTitle || tr('Cảnh báo', 'Warning', '警告')}</span>
                     </span>
                   )}
                   <span className={`tier-badge ${tierClass(acc.tier)}`}>
                     {(acc.tier || 'FREE').toUpperCase()}
                   </span>
                   {acc.isGcpTos && (
-                    <span className="switchacc-gw-chip" title="Tài khoản GCP ToS">
+                    <span className="switchacc-gw-chip" title={tr('Tài khoản GCP ToS', 'GCP ToS account', 'GCP ToS 账号')}>
                       GCP ToS
                     </span>
                   )}
@@ -1091,17 +1142,17 @@ export function AntigravityPage({
                 <div className="account-sub-line antigravity-account-meta-inline" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 6 }}>
                   <span className="account-last-used">
                     <Clock size={12} />
-                    <span>Lần làm mới: {acc.lastUpdated || 'Chưa đồng bộ'}</span>
+                    <span>{tr('Lần làm mới:', 'Updated:', '刷新时间：')} {acc.lastUpdated || tr('Chưa đồng bộ', 'Not synced', '未同步')}</span>
                   </span>
                   <div style={{ display: 'inline-flex', gap: 5, alignItems: 'center' }}>
                     <button
                       type="button"
                       className="switchacc-meta-chip"
                       onClick={() => setNoteModalAcc(acc)}
-                      title="Ghi chú tài khoản"
+                      title={tr('Ghi chú tài khoản', 'Account note', '账号备注')}
                     >
                       <FileText size={11} />
-                      <span>{acc.note ? 'Ghi chú' : 'Thêm'}</span>
+                      <span>{acc.note ? tr('Ghi chú', 'Note', '备注') : tr('Thêm', 'Add', '添加')}</span>
                     </button>
                     <button
                       type="button"
@@ -1111,10 +1162,10 @@ export function AntigravityPage({
                         setAddTab('oauth');
                         setAddOpen(true);
                       }}
-                      title="Ủy nhiệm / Xác thực OAuth"
+                      title={tr('Ủy nhiệm / Xác thực OAuth', 'OAuth Authorization', 'OAuth 授权')}
                     >
                       <ShieldCheck size={11} />
-                      <span>Ủy nhiệm</span>
+                      <span>{tr('Ủy nhiệm', 'Auth', '授权')}</span>
                     </button>
                   </div>
                 </div>
@@ -1141,7 +1192,7 @@ export function AntigravityPage({
                       title={acc.validationUrl}
                     >
                       <ExternalLink size={12} />
-                      <span>Xác minh web</span>
+                      <span>{tr('Xác minh web', 'Verify on Web', '网页验证')}</span>
                     </button>
                     <button
                       type="button"
@@ -1149,14 +1200,14 @@ export function AntigravityPage({
                       onClick={async () => {
                         try {
                           await navigator.clipboard.writeText(acc.validationUrl!);
-                          onToast('Đã sao chép liên kết xác minh');
+                          onToast(tr('Đã sao chép liên kết xác minh', 'Copied verification link', '已复制验证链接'));
                         } catch {
-                          onToast('Không thể sao chép liên kết');
+                          onToast(tr('Không thể sao chép liên kết', 'Could not copy link', '无法复制链接'));
                         }
                       }}
                     >
                       <Copy size={12} />
-                      <span>Sao chép liên kết</span>
+                      <span>{tr('Sao chép liên kết', 'Copy Link', '复制链接')}</span>
                     </button>
                   </div>
                 )}
@@ -1193,7 +1244,7 @@ export function AntigravityPage({
                       onClick={() => setErrorModalAcc(acc)}
                       style={{ flexShrink: 0 }}
                     >
-                      Chi tiết
+                      {tr('Chi tiết', 'Details', '详情')}
                     </button>
                   </div>
                 )}
@@ -1202,7 +1253,7 @@ export function AntigravityPage({
                   {acc.isForbidden ? (
                     <div className="quota-forbidden" title={acc.warningDetail || acc.error}>
                       <Lock size={14} />
-                      <span>Tài khoản không có quyền (403 Forbidden), đã bỏ qua tự động làm mới</span>
+                      <span>{tr('Tài khoản không có quyền (403 Forbidden), đã bỏ qua tự động làm mới', 'Account unauthorized (403 Forbidden), skipped auto-refresh', '账号无权限 (403 Forbidden)，已跳过自动刷新')}</span>
                     </div>
                   ) : (
                   <div className="ag-quota-grid">
@@ -1211,7 +1262,7 @@ export function AntigravityPage({
                         Gemini
                       </span>
                       <QuotaCell label="5h" bucket={acc.gemini5h} />
-                      <QuotaCell label="Tuần" bucket={acc.geminiWeekly} />
+                      <QuotaCell label={tr('Tuần', 'Weekly', '每周')} bucket={acc.geminiWeekly} />
                     </div>
                     {viewMode !== 'compact' && (
                       <div className="ag-quota-family" role="group" aria-label="Claude">
@@ -1219,7 +1270,7 @@ export function AntigravityPage({
                           Claude
                         </span>
                         <QuotaCell label="5h" bucket={acc.claude5h} />
-                        <QuotaCell label="Tuần" bucket={acc.claudeWeekly} />
+                        <QuotaCell label={tr('Tuần', 'Weekly', '每周')} bucket={acc.claudeWeekly} />
                       </div>
                     )}
                   </div>
@@ -1228,7 +1279,7 @@ export function AntigravityPage({
                   {viewMode !== 'compact' && (
                     <div className="quota-credits-field">
                       <span className="quota-credits-label">
-                        Tín dụng AI khả dụng: {acc.credits || '0'}
+                        {tr('Tín dụng AI khả dụng:', 'Available AI credits:', '可用 AI 额度：')} {acc.credits || '0'}
                       </span>
                     </div>
                   )}
@@ -1242,7 +1293,7 @@ export function AntigravityPage({
                         type="button"
                         className="card-action-btn is-danger"
                         onClick={() => setErrorModalAcc(acc)}
-                        title={acc.warningTitle || 'Xem chi tiết lỗi / cảnh báo'}
+                        title={acc.warningTitle || tr('Xem chi tiết lỗi / cảnh báo', 'View error / warning details', '查看错误/警告详情')}
                       >
                         <AlertTriangle size={14} />
                       </button>
@@ -1251,7 +1302,7 @@ export function AntigravityPage({
                       type="button"
                       className="card-action-btn"
                       onClick={() => setDetailModalAcc(acc)}
-                      title="Xem chi tiết hạn mức & thông tin"
+                      title={tr('Xem chi tiết hạn mức & thông tin', 'View quota & account details', '查看配额与账号详情')}
                     >
                       <Info size={14} />
                     </button>
@@ -1259,7 +1310,7 @@ export function AntigravityPage({
                       type="button"
                       className={`card-action-btn${acc.tags?.length ? ' active' : ''}`}
                       onClick={() => setTagModalAcc(acc)}
-                      title="Chỉnh sửa thẻ (Tags)"
+                      title={tr('Chỉnh sửa thẻ (Tags)', 'Edit tags', '编辑标签')}
                     >
                       <Tag size={14} />
                     </button>
@@ -1267,7 +1318,7 @@ export function AntigravityPage({
                       type="button"
                       className={`card-action-btn${acc.note ? ' active' : ''}`}
                       onClick={() => setNoteModalAcc(acc)}
-                      title="Ghi chú tài khoản"
+                      title={tr('Ghi chú tài khoản', 'Account note', '账号备注')}
                     >
                       <FileText size={14} />
                     </button>
@@ -1276,13 +1327,19 @@ export function AntigravityPage({
                       className={`card-action-btn${!acc.isCurrent ? ' success' : ''}`}
                       onClick={() => {
                         if (acc.isCurrent) {
-                          void api.launchApp('ag').then((res) => onToast(res.message || 'Đã khởi chạy Antigravity'));
+                          void api.launchApp('ag').then((res) =>
+                            onToast(res.message || tr('Đã khởi chạy Antigravity', 'Launched Antigravity', '已启动 Antigravity')),
+                          );
                         } else {
                           void handleSwitch(acc.email);
                         }
                       }}
                       disabled={isBusy}
-                      title={acc.isCurrent ? 'Khởi chạy Desktop App / CLI' : 'Chuyển sang & chạy tài khoản này'}
+                      title={
+                        acc.isCurrent
+                          ? tr('Khởi chạy Desktop App / CLI', 'Launch Desktop App / CLI', '启动桌面应用 / CLI')
+                          : tr('Chuyển sang & chạy tài khoản này', 'Switch to & launch this account', '切换并启动此账号')
+                      }
                     >
                       <Play size={14} />
                     </button>
@@ -1291,7 +1348,7 @@ export function AntigravityPage({
                       className="card-action-btn"
                       onClick={() => handleRefreshOne(acc.email)}
                       disabled={isBusy}
-                      title="Làm mới hạn mức"
+                      title={tr('Làm mới hạn mức', 'Refresh quota', '刷新配额')}
                     >
                       <RefreshCw size={14} className={isBusy ? 'loading-spinner' : ''} />
                     </button>
@@ -1299,7 +1356,7 @@ export function AntigravityPage({
                       type="button"
                       className="card-action-btn"
                       onClick={() => void handleExport([acc.email], acc.email.split('@')[0] || 'account')}
-                      title="Xuất JSON tài khoản này"
+                      title={tr('Xuất JSON tài khoản này', 'Export this account as JSON', '导出此账号 JSON')}
                     >
                       <Upload size={14} />
                     </button>
@@ -1308,7 +1365,11 @@ export function AntigravityPage({
                       className={`card-action-btn${acc.disabled ? '' : ' active'}`}
                       onClick={() => handleToggle(acc)}
                       disabled={isBusy}
-                      title={acc.disabled ? 'Bật tài khoản trong vòng Auto-Switch' : 'Tắt khỏi Auto-Switch'}
+                      title={
+                        acc.disabled
+                          ? tr('Bật tài khoản trong vòng Auto-Switch', 'Enable account in Auto-Switch rotation', '在 Auto-Switch 轮换中启用此账号')
+                          : tr('Tắt khỏi Auto-Switch', 'Disable from Auto-Switch', '从 Auto-Switch 中禁用')
+                      }
                     >
                       <Power size={14} />
                     </button>
@@ -1317,7 +1378,7 @@ export function AntigravityPage({
                       className="card-action-btn danger"
                       onClick={() => handleDelete(acc.email)}
                       disabled={isBusy}
-                      title="Xóa tài khoản"
+                      title={tr('Xóa tài khoản', 'Delete account', '删除账号')}
                     >
                       <Trash2 size={14} />
                     </button>
@@ -1358,7 +1419,7 @@ export function AntigravityPage({
 
       {poolHealthOpen && (
         <PoolHealthModal
-          title="Trạng thái pool Antigravity"
+          title={tr('Trạng thái pool Antigravity', 'Antigravity Pool Status', 'Antigravity 账号池状态')}
           onClose={() => setPoolHealthOpen(false)}
           accounts={accounts.map((a) => ({
             email: maskEmail(a.email, maskEmails),
@@ -1376,7 +1437,7 @@ export function AntigravityPage({
         <div className="switchacc-modal-backdrop" onClick={() => setAddOpen(false)}>
           <div className="switchacc-modal" style={{ width: 'min(580px, 100%)' }} onClick={(e) => e.stopPropagation()}>
             <div className="switchacc-modal-header">
-              <h3>Thêm tài khoản Antigravity</h3>
+              <h3>{tr('Thêm tài khoản Antigravity', 'Add Antigravity Account', '添加 Antigravity 账号')}</h3>
               <button type="button" className="btn btn-secondary icon-only" onClick={() => setAddOpen(false)}>
                 <X size={15} />
               </button>
@@ -1405,7 +1466,7 @@ export function AntigravityPage({
                   onClick={() => setAddTab('import')}
                 >
                   <Database size={14} />
-                  <span>Nhập từ máy / File</span>
+                  <span>{tr('Nhập từ máy / File', 'Import Local / File', '从本地 / 文件导入')}</span>
                 </button>
               </div>
 
@@ -1413,13 +1474,17 @@ export function AntigravityPage({
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                   <input
                     className="switchacc-input"
-                    placeholder="Email Google dự kiến (không bắt buộc)"
+                    placeholder={tr('Email Google dự kiến (không bắt buộc)', 'Expected Google email (optional)', '预期 Google 邮箱（可选）')}
                     value={oauthEmail}
                     onChange={(e) => setOauthEmail(e.target.value)}
                   />
                   <button type="button" className="btn btn-primary" onClick={handleStartOAuth} disabled={submitting || oauthState.status === 'pending'}>
                     {oauthState.status === 'pending' ? <RefreshCw size={15} className="loading-spinner" /> : <Globe size={15} />}
-                    <span>{oauthState.status === 'pending' ? 'Đang chờ xác thực trên trình duyệt...' : 'Mở trình duyệt đăng nhập OAuth Google'}</span>
+                    <span>
+                      {oauthState.status === 'pending'
+                        ? tr('Đang chờ xác thực trên trình duyệt...', 'Waiting for browser authentication...', '正在等待浏览器授权...')
+                        : tr('Mở trình duyệt đăng nhập OAuth Google', 'Open Browser for Google OAuth Sign-In', '打开浏览器进行 Google OAuth 登录')}
+                    </span>
                   </button>
                   {oauthState.status !== 'idle' && (
                     <div
@@ -1467,7 +1532,7 @@ export function AntigravityPage({
                             void api.resetOAuthStatus('antigravity');
                           }}
                         >
-                          Hoàn tất
+                          {tr('Hoàn tất', 'Done', '完成')}
                         </button>
                       )}
                     </div>
@@ -1493,11 +1558,13 @@ export function AntigravityPage({
 
               {addTab === 'token' && (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                  <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>Nhập lẻ 1 tài khoản:</div>
+                  <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+                    {tr('Nhập lẻ 1 tài khoản:', 'Import single account:', '导入单个账号：')}
+                  </div>
                   <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
                     <input
                       className="switchacc-input"
-                      placeholder="Email (user@gmail.com)"
+                      placeholder={tr('Email (user@gmail.com)', 'Email (user@gmail.com)', '邮箱 (user@gmail.com)')}
                       value={importEmail}
                       onChange={(e) => setImportEmail(e.target.value)}
                     />
@@ -1509,11 +1576,17 @@ export function AntigravityPage({
                     />
                   </div>
                   <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 4 }}>
-                    Hoặc nhập hàng loạt (JSON hoặc mỗi dòng <code>email|refresh_token</code>):
+                    {tr('Hoặc nhập hàng loạt (JSON hoặc mỗi dòng', 'Or batch import (JSON or one per line:', '或批量导入（JSON 或每行一个')}{' '}
+                    <code>email|refresh_token</code>
+                    {tr('):', '):', '）：')}
                   </div>
                   <textarea
                     className="switchacc-input switchacc-textarea"
-                    placeholder={'[{"email":"a@gmail.com","refresh_token":"1//0g..."}]\nhoặc:\na@gmail.com|1//0g...'}
+                    placeholder={tr(
+                      '[{"email":"a@gmail.com","refresh_token":"1//0g..."}]\nhoặc:\na@gmail.com|1//0g...',
+                      '[{"email":"a@gmail.com","refresh_token":"1//0g..."}]\nor:\na@gmail.com|1//0g...',
+                      '[{"email":"a@gmail.com","refresh_token":"1//0g..."}]\n或：\na@gmail.com|1//0g...',
+                    )}
                     value={tokenBatchInput}
                     onChange={(e) => setTokenBatchInput(e.target.value)}
                   />
@@ -1529,7 +1602,7 @@ export function AntigravityPage({
                     disabled={submitting}
                   >
                     <Download size={15} />
-                    <span>Thu thập phiên Antigravity IDE / CLI đang mở</span>
+                    <span>{tr('Thu thập phiên Antigravity IDE / CLI đang mở', 'Capture active Antigravity IDE / CLI session', '捕获当前打开的 Antigravity IDE / CLI 会话')}</span>
                   </button>
                   <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
                     <button
@@ -1539,7 +1612,11 @@ export function AntigravityPage({
                       disabled={scanningChrome}
                     >
                       <Search size={14} />
-                      <span>{scanningChrome ? 'Đang quét...' : 'Quét hồ sơ Chrome cục bộ'}</span>
+                      <span>
+                        {scanningChrome
+                          ? tr('Đang quét...', 'Scanning...', '正在扫描...')
+                          : tr('Quét hồ sơ Chrome cục bộ', 'Scan local Chrome profiles', '扫描本地 Chrome 配置文件')}
+                      </span>
                     </button>
                     <button
                       type="button"
@@ -1548,7 +1625,7 @@ export function AntigravityPage({
                       disabled={submitting}
                     >
                       <FileUp size={14} />
-                      <span>Chọn file JSON từ máy</span>
+                      <span>{tr('Chọn file JSON từ máy', 'Select JSON file from disk', '从本地选择 JSON 文件')}</span>
                     </button>
                     <input
                       ref={fileInputRef}
@@ -1571,7 +1648,7 @@ export function AntigravityPage({
                               setAddTab('oauth');
                             }}
                           >
-                            {c.added ? 'Đã có' : 'Xác thực OAuth'}
+                            {c.added ? tr('Đã có', 'Added', '已添加') : tr('Xác thực OAuth', 'OAuth Sign-In', 'OAuth 授权')}
                           </button>
                         </div>
                       ))}
@@ -1582,7 +1659,7 @@ export function AntigravityPage({
             </div>
             <div className="switchacc-modal-footer">
               <button type="button" className="btn btn-secondary" onClick={() => setAddOpen(false)}>
-                Đóng
+                {tr('Đóng', 'Close', '关闭')}
               </button>
               {addTab === 'token' && (
                 <button
@@ -1592,7 +1669,7 @@ export function AntigravityPage({
                   disabled={submitting}
                 >
                   <KeyRound size={15} />
-                  <span>Lưu tài khoản</span>
+                  <span>{tr('Lưu tài khoản', 'Save Account', '保存账号')}</span>
                 </button>
               )}
             </div>
@@ -1609,7 +1686,7 @@ export function AntigravityPage({
           onSave={async (tags) => {
             await api.setTags('antigravity', tagModalAcc.email, tags);
             await onReload();
-            onToast('Đã lưu thẻ tài khoản');
+            onToast(tr('Đã lưu thẻ tài khoản', 'Saved account tags', '已保存账号标签'));
           }}
         />
       )}
@@ -1622,28 +1699,39 @@ export function AntigravityPage({
           onSave={async (note) => {
             await api.setNote('antigravity', noteModalAcc.email, note);
             await onReload();
-            onToast('Đã lưu ghi chú tài khoản');
+            onToast(tr('Đã lưu ghi chú tài khoản', 'Saved account note', '已保存账号备注'));
           }}
         />
       )}
 
       {detailModalAcc && (
         <DetailsModal
-          title={`Chi tiết Antigravity - ${maskEmail(detailModalAcc.email, maskEmails)}`}
+          title={tr(
+            `Chi tiết Antigravity - ${maskEmail(detailModalAcc.email, maskEmails)}`,
+            `Antigravity Details - ${maskEmail(detailModalAcc.email, maskEmails)}`,
+            `Antigravity 详情 - ${maskEmail(detailModalAcc.email, maskEmails)}`,
+          )}
           onClose={() => setDetailModalAcc(null)}
           errorText={detailModalAcc.error}
           rows={[
-            { label: 'Email', value: maskEmail(detailModalAcc.email, maskEmails) },
-            { label: 'Gói (Tier)', value: (detailModalAcc.tier || 'FREE').toUpperCase() },
-            { label: 'Trạng thái', value: detailModalAcc.isCurrent ? 'Đang hoạt động' : detailModalAcc.disabled ? 'Đã tắt' : 'Sẵn sàng' },
+            { label: tr('Email', 'Email', '邮箱'), value: maskEmail(detailModalAcc.email, maskEmails) },
+            { label: tr('Gói (Tier)', 'Tier', '套餐等级'), value: (detailModalAcc.tier || 'FREE').toUpperCase() },
+            {
+              label: tr('Trạng thái', 'Status', '状态'),
+              value: detailModalAcc.isCurrent
+                ? tr('Đang hoạt động', 'Active', '当前使用')
+                : detailModalAcc.disabled
+                  ? tr('Đã tắt', 'Disabled', '已禁用')
+                  : tr('Sẵn sàng', 'Ready', '就绪'),
+            },
             { label: 'Project ID', value: detailModalAcc.projectId || '-' },
-            { label: 'Gemini (5h / Tuần)', value: `${detailModalAcc.gemini5h.percentage ?? '-'}% / ${detailModalAcc.geminiWeekly.percentage ?? '-'}%` },
-            { label: 'Claude (5h / Tuần)', value: `${detailModalAcc.claude5h.percentage ?? '-'}% / ${detailModalAcc.claudeWeekly.percentage ?? '-'}%` },
-            { label: 'Tín dụng AI khả dụng', value: detailModalAcc.credits || '0' },
-            { label: 'Lần làm mới cuối', value: detailModalAcc.lastUpdated || '-' },
-            { label: 'Lần chuyển cuối', value: detailModalAcc.lastSwitchedAt || '-' },
-            { label: 'Thẻ (Tags)', value: (detailModalAcc.tags || []).join(', ') || '-' },
-            { label: 'Ghi chú', value: detailModalAcc.note || '-' },
+            { label: tr('Gemini (5h / Tuần)', 'Gemini (5h / Weekly)', 'Gemini (5h / 每周)'), value: `${detailModalAcc.gemini5h.percentage ?? '-'}% / ${detailModalAcc.geminiWeekly.percentage ?? '-'}%` },
+            { label: tr('Claude (5h / Tuần)', 'Claude (5h / Weekly)', 'Claude (5h / 每周)'), value: `${detailModalAcc.claude5h.percentage ?? '-'}% / ${detailModalAcc.claudeWeekly.percentage ?? '-'}%` },
+            { label: tr('Tín dụng AI khả dụng', 'Available AI Credits', '可用 AI 额度'), value: detailModalAcc.credits || '0' },
+            { label: tr('Lần làm mới cuối', 'Last Refreshed', '上次刷新'), value: detailModalAcc.lastUpdated || '-' },
+            { label: tr('Lần chuyển cuối', 'Last Switched', '上次切换'), value: detailModalAcc.lastSwitchedAt || '-' },
+            { label: tr('Thẻ (Tags)', 'Tags', '标签'), value: (detailModalAcc.tags || []).join(', ') || '-' },
+            { label: tr('Ghi chú', 'Note', '备注'), value: detailModalAcc.note || '-' },
           ]}
         />
       )}
@@ -1664,7 +1752,9 @@ export function AntigravityPage({
             <div className="switchacc-modal-header">
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                 <AlertTriangle size={16} style={{ color: '#e1c28d' }} />
-                <h3>Chi tiết cảnh báo - {errorModalAcc.warningTitle || 'Lỗi hạn mức'}</h3>
+                <h3>
+                  {tr('Chi tiết cảnh báo', 'Warning Details', '警告详情')} - {errorModalAcc.warningTitle || tr('Lỗi hạn mức', 'Quota Error', '配额错误')}
+                </h3>
               </div>
               <button type="button" className="btn btn-secondary icon-only" onClick={() => setErrorModalAcc(null)}>
                 <X size={15} />
@@ -1672,8 +1762,8 @@ export function AntigravityPage({
             </div>
             <div className="switchacc-modal-body">
               <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12.5, color: 'var(--text-secondary)' }}>
-                <span>Tài khoản: <strong>{maskEmail(errorModalAcc.email, maskEmails)}</strong></span>
-                <span>Phân loại: <code>{errorModalAcc.warningKind || 'unknown'}</code></span>
+                <span>{tr('Tài khoản:', 'Account:', '账号：')} <strong>{maskEmail(errorModalAcc.email, maskEmails)}</strong></span>
+                <span>{tr('Phân loại:', 'Category:', '分类：')} <code>{errorModalAcc.warningKind || 'unknown'}</code></span>
               </div>
               <pre
                 style={{
@@ -1690,7 +1780,7 @@ export function AntigravityPage({
                   overflow: 'auto',
                 }}
               >
-                {errorModalAcc.warningDetail || errorModalAcc.error || 'Không có thông điệp chi tiết.'}
+                {errorModalAcc.warningDetail || errorModalAcc.error || tr('Không có thông điệp chi tiết.', 'No detailed message available.', '暂无详细信息。')}
               </pre>
             </div>
             <div className="switchacc-modal-footer">
@@ -1701,7 +1791,7 @@ export function AntigravityPage({
                   onClick={() => void api.openUrl(errorModalAcc.validationUrl!)}
                 >
                   <ExternalLink size={13} />
-                  <span>Mở trang xác minh</span>
+                  <span>{tr('Mở trang xác minh', 'Open Verification Page', '打开验证页面')}</span>
                 </button>
               )}
               {(errorModalAcc.warningKind === 'client_tos_unsupported' ||
@@ -1718,7 +1808,7 @@ export function AntigravityPage({
                   }}
                 >
                   <Globe size={13} />
-                  <span>Đăng nhập OAuth Google</span>
+                  <span>{tr('Đăng nhập OAuth Google', 'Sign In with Google OAuth', '使用 Google OAuth 登录')}</span>
                 </button>
               )}
               <button
@@ -1729,17 +1819,17 @@ export function AntigravityPage({
                     await navigator.clipboard.writeText(
                       errorModalAcc.warningDetail || errorModalAcc.error || '',
                     );
-                    onToast('Đã sao chép chi tiết lỗi');
+                    onToast(tr('Đã sao chép chi tiết lỗi', 'Copied error details', '已复制错误详情'));
                   } catch {
-                    onToast('Không thể sao chép');
+                    onToast(tr('Không thể sao chép', 'Could not copy', '无法复制'));
                   }
                 }}
               >
                 <Copy size={13} />
-                <span>Sao chép</span>
+                <span>{tr('Sao chép', 'Copy', '复制')}</span>
               </button>
               <button type="button" className="btn btn-secondary" onClick={() => setErrorModalAcc(null)}>
-                Đóng
+                {tr('Đóng', 'Close', '关闭')}
               </button>
             </div>
           </div>
@@ -1762,7 +1852,15 @@ export function AntigravityPage({
             pctWeekly: a.geminiWeekly.percentage,
           }))}
           onClose={() => setCollectionOpen(false)}
-          onSaved={(count) => onToast(`Đã lưu bộ sưu tập API Antigravity (${count} tài khoản)`)}
+          onSaved={(count) =>
+            onToast(
+              tr(
+                `Đã lưu bộ sưu tập API Antigravity (${count} tài khoản)`,
+                `Saved Antigravity API collection (${count} accounts)`,
+                `已保存 Antigravity API 集合（${count} 个账号）`,
+              ),
+            )
+          }
         />
       )}
 
@@ -1778,13 +1876,13 @@ export function AntigravityPage({
 
       {historyOpen && (
         <HistoryModal
-          title="Lịch sử chuyển tài khoản Antigravity"
+          title={tr('Lịch sử chuyển tài khoản Antigravity', 'Antigravity Account Switch History', 'Antigravity 账号切换历史')}
           items={historyItems}
           onClose={() => setHistoryOpen(false)}
           onClear={async () => {
             await api.clearHistory('antigravity');
             setHistoryItems([]);
-            onToast('Đã xóa lịch sử chuyển Antigravity');
+            onToast(tr('Đã xóa lịch sử chuyển Antigravity', 'Cleared Antigravity switch history', '已清空 Antigravity 切换历史'));
           }}
         />
       )}

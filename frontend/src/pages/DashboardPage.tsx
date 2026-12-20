@@ -4,6 +4,7 @@ import { RobotIcon } from '../icons/RobotIcon';
 import { CodexIcon } from '../icons/CodexIcon';
 import type { AppStateDTO } from '../api';
 import type { NavPage } from '../components/SideNav';
+import { useI18n } from '../utils/i18n';
 
 interface DashboardPageProps {
   state: AppStateDTO;
@@ -27,6 +28,7 @@ export function DashboardPage({
   onRefreshAG,
   onRefreshCodex,
 }: DashboardPageProps) {
+  const { tr } = useI18n();
   const [spinAG, setSpinAG] = useState(false);
   const [spinCX, setSpinCX] = useState(false);
   const agCurrent = state.antigravity.find((a) => a.isCurrent) || state.antigravity[0];
@@ -37,9 +39,13 @@ export function DashboardPage({
   return (
     <main className="main-content dashboard-page">
       <div className="page-header" style={{ marginBottom: 18 }}>
-        <div className="page-title">Bảng điều khiển</div>
+        <div className="page-title">{tr('Bảng điều khiển', 'Dashboard', '仪表盘')}</div>
         <div className="page-subtitle">
-          Tổng quan nhanh tài khoản Antigravity và Codex của switchacc v{state.version}
+          {tr(
+            `Tổng quan nhanh tài khoản Antigravity và Codex của switchacc v${state.version}`,
+            `Quick overview of Antigravity and Codex accounts in switchacc v${state.version}`,
+            `switchacc v${state.version} 中 Antigravity 与 Codex 账号快速概览`,
+          )}
         </div>
       </div>
 
@@ -50,7 +56,7 @@ export function DashboardPage({
           </div>
           <div className="stat-info">
             <div className="stat-value">{totalAccounts}</div>
-            <div className="stat-label">Tổng số tài khoản</div>
+            <div className="stat-label">{tr('Tổng số tài khoản', 'Total Accounts', '账号总数')}</div>
           </div>
         </div>
 
@@ -60,7 +66,9 @@ export function DashboardPage({
           </div>
           <div className="stat-info">
             <div className="stat-value">{state.antigravity.length}</div>
-            <div className="stat-label">Tài khoản Antigravity</div>
+            <div className="stat-label">
+              {tr('Tài khoản Antigravity', 'Antigravity Accounts', 'Antigravity 账号')}
+            </div>
           </div>
         </div>
 
@@ -70,7 +78,9 @@ export function DashboardPage({
           </div>
           <div className="stat-info">
             <div className="stat-value">{state.codex.length}</div>
-            <div className="stat-label">Tài khoản Codex</div>
+            <div className="stat-label">
+              {tr('Tài khoản Codex', 'Codex Accounts', 'Codex 账号')}
+            </div>
           </div>
         </div>
       </div>
@@ -83,7 +93,11 @@ export function DashboardPage({
               <RobotIcon size={20} />
               <span>Antigravity</span>
               <span className="tier-badge pro" style={{ marginLeft: 6 }}>
-                {state.antigravity.length} tài khoản
+                {tr(
+                  `${state.antigravity.length} tài khoản`,
+                  `${state.antigravity.length} accounts`,
+                  `${state.antigravity.length} 个账号`,
+                )}
               </span>
             </div>
             <div style={{ display: 'flex', gap: 6 }}>
@@ -100,7 +114,7 @@ export function DashboardPage({
                     window.setTimeout(() => setSpinAG(false), Math.max(0, 650 - (Date.now() - s)));
                   }
                 }}
-                title="Làm mới Antigravity"
+                title={tr('Làm mới Antigravity', 'Refresh Antigravity', '刷新 Antigravity')}
               >
                 <RotateCw size={14} className={spinAG ? 'loading-spinner' : ''} />
               </button>
@@ -109,7 +123,7 @@ export function DashboardPage({
                 className="btn btn-primary btn-sm"
                 onClick={() => onNavigate('antigravity')}
               >
-                <span>Quản lý</span>
+                <span>{tr('Quản lý', 'Manage', '管理')}</span>
                 <ArrowRight size={14} />
               </button>
             </div>
@@ -120,7 +134,9 @@ export function DashboardPage({
               <div className="switchacc-dash-account">
                 <div className="card-top">
                   <span className="account-email">{maskEmail(agCurrent.email, mask)}</span>
-                  {agCurrent.isCurrent && <span className="current-tag">Hiện tại</span>}
+                  {agCurrent.isCurrent && (
+                    <span className="current-tag">{tr('Hiện tại', 'Active', '当前')}</span>
+                  )}
                   <span className="tier-badge free">{(agCurrent.tier || 'FREE').toUpperCase()}</span>
                 </div>
                 <div className="card-quota-grid antigravity-card-quota" style={{ marginTop: 12 }}>
@@ -148,7 +164,7 @@ export function DashboardPage({
                         </div>
                       </div>
                       <div className="ag-quota-cell high">
-                        <span className="ag-quota-cell-label">Tuần</span>
+                        <span className="ag-quota-cell-label">{tr('Tuần', 'Weekly', '每周')}</span>
                         <div className="ag-quota-cell-meter">
                           <div className="ag-quota-bar-track">
                             {agCurrent.geminiWeekly.percentage != null && (
@@ -171,7 +187,11 @@ export function DashboardPage({
               </div>
             ) : (
               <div style={{ padding: '24px 0', color: 'var(--text-secondary)', fontSize: 13 }}>
-                Chưa có tài khoản Antigravity nào.
+                {tr(
+                  'Chưa có tài khoản Antigravity nào.',
+                  'No Antigravity accounts yet.',
+                  '暂无 Antigravity 账号。',
+                )}
               </div>
             )}
           </div>
@@ -184,7 +204,11 @@ export function DashboardPage({
               <CodexIcon size={20} />
               <span>Codex</span>
               <span className="tier-badge plus" style={{ marginLeft: 6 }}>
-                {state.codex.length} tài khoản
+                {tr(
+                  `${state.codex.length} tài khoản`,
+                  `${state.codex.length} accounts`,
+                  `${state.codex.length} 个账号`,
+                )}
               </span>
             </div>
             <div style={{ display: 'flex', gap: 6 }}>
@@ -201,7 +225,7 @@ export function DashboardPage({
                     window.setTimeout(() => setSpinCX(false), Math.max(0, 650 - (Date.now() - s)));
                   }
                 }}
-                title="Làm mới Codex"
+                title={tr('Làm mới Codex', 'Refresh Codex', '刷新 Codex')}
               >
                 <RotateCw size={14} className={spinCX ? 'loading-spinner' : ''} />
               </button>
@@ -210,7 +234,7 @@ export function DashboardPage({
                 className="btn btn-primary btn-sm"
                 onClick={() => onNavigate('codex')}
               >
-                <span>Quản lý</span>
+                <span>{tr('Quản lý', 'Manage', '管理')}</span>
                 <ArrowRight size={14} />
               </button>
             </div>
@@ -221,7 +245,9 @@ export function DashboardPage({
               <div className="switchacc-dash-account">
                 <div className="card-top">
                   <span className="account-email">{maskEmail(cxCurrent.email, mask)}</span>
-                  {cxCurrent.isCurrent && <span className="current-tag">Hiện tại</span>}
+                  {cxCurrent.isCurrent && (
+                    <span className="current-tag">{tr('Hiện tại', 'Active', '当前')}</span>
+                  )}
                   <span className="tier-badge plus">{(cxCurrent.plan || 'FREE').toUpperCase()}</span>
                 </div>
                 <div className="card-quota-grid antigravity-card-quota" style={{ marginTop: 12 }}>
@@ -246,7 +272,7 @@ export function DashboardPage({
                         </div>
                       </div>
                       <div className="ag-quota-cell high">
-                        <span className="ag-quota-cell-label">Tuần</span>
+                        <span className="ag-quota-cell-label">{tr('Tuần', 'Weekly', '每周')}</span>
                         <div className="ag-quota-cell-meter">
                           <div className="ag-quota-bar-track">
                             {cxCurrent.quotaWeekly.percentage != null && (
@@ -270,7 +296,11 @@ export function DashboardPage({
             ) : (
               <div style={{ padding: '24px 0', color: 'var(--text-secondary)', fontSize: 13 }}>
                 <Sparkles size={15} style={{ display: 'inline', verticalAlign: '-2px', marginRight: 6 }} />
-                Chưa có tài khoản Codex nào. Mở tab Codex để đăng nhập OAuth hoặc nhập auth.json.
+                {tr(
+                  'Chưa có tài khoản Codex nào. Mở tab Codex để đăng nhập OAuth hoặc nhập auth.json.',
+                  'No Codex accounts yet. Open the Codex tab to sign in with OAuth or import auth.json.',
+                  '暂无 Codex 账号。请打开 Codex 标签页通过 OAuth 登录或导入 auth.json。',
+                )}
               </div>
             )}
           </div>

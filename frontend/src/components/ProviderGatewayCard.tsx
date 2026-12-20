@@ -15,6 +15,7 @@ import {
   GitFork,
   Link2,
 } from 'lucide-react';
+import { useI18n } from '../utils/i18n';
 
 interface ProviderGatewayCardProps {
   title: string;
@@ -71,9 +72,8 @@ export function ProviderGatewayCard({
   onLaunchApp,
   onToggleAutoSwitch,
   onToast,
-  language = 'vi',
 }: ProviderGatewayCardProps) {
-  const en = language === 'en';
+  const { tr } = useI18n();
   const [showKey, setShowKey] = useState(false);
   const [copiedField, setCopiedField] = useState<'ep' | 'key' | null>(null);
   const [spinning, setSpinning] = useState(false);
@@ -88,7 +88,7 @@ export function ProviderGatewayCard({
     if (!val) return;
     void navigator.clipboard?.writeText(val).then(() => {
       setCopiedField(field);
-      onToast('Đã sao chép vào clipboard');
+      onToast(tr('Đã sao chép vào clipboard', 'Copied to clipboard', '已复制到剪贴板'));
       window.setTimeout(() => setCopiedField((prev) => (prev === field ? null : prev)), 1600);
     });
   };
@@ -104,7 +104,7 @@ export function ProviderGatewayCard({
           <GitFork size={12} />
           <span>{badgeText}</span>
         </span>
-        <span className="current-tag">{en ? 'Active' : 'Hiện tại'}</span>
+        <span className="current-tag">{tr('Hiện tại', 'Active', '当前')}</span>
         <span className={`switchacc-gw-status${running ? ' is-running' : ''}`}>
           <Radio size={11} />
           <span>{runningLabel}</span>
@@ -121,7 +121,7 @@ export function ProviderGatewayCard({
             type="button"
             className="switchacc-gw-mini-btn"
             onClick={() => copyText('ep', endpoint)}
-            title="Sao chép địa chỉ"
+            title={tr('Sao chép địa chỉ', 'Copy address', '复制地址')}
           >
             {copiedField === 'ep' ? <Check size={13} /> : <Copy size={13} />}
           </button>
@@ -134,7 +134,7 @@ export function ProviderGatewayCard({
             type="button"
             className="switchacc-gw-mini-btn"
             onClick={() => setShowKey((s) => !s)}
-            title={showKey ? 'Ẩn' : 'Hiện'}
+            title={showKey ? tr('Ẩn', 'Hide', '隐藏') : tr('Hiện', 'Show', '显示')}
           >
             {showKey ? <EyeOff size={13} /> : <Eye size={13} />}
           </button>
@@ -142,7 +142,7 @@ export function ProviderGatewayCard({
             type="button"
             className="switchacc-gw-mini-btn"
             onClick={() => copyText('key', keyValue)}
-            title="Sao chép"
+            title={tr('Sao chép', 'Copy', '复制')}
           >
             {copiedField === 'key' ? <Check size={13} /> : <Copy size={13} />}
           </button>
@@ -157,32 +157,43 @@ export function ProviderGatewayCard({
             type="button"
             className="switchacc-gw-link-btn"
             onClick={onSyncLocal}
-            title="Đồng bộ / Liên kết phiên cục bộ"
+            title={tr('Đồng bộ / Liên kết phiên cục bộ', 'Sync / Link local session', '同步 / 关联本地会话')}
           >
             <Link2 size={12} />
-            <span>{en ? 'Link' : 'Liên kết'}</span>
+            <span>{tr('Liên kết', 'Link', '关联')}</span>
           </button>
         </div>
       </div>
 
-      <div className="switchacc-gw-pool-bar" onClick={onOpenPoolPanel} style={{ cursor: 'pointer' }} title="Xem chi tiết pool tài khoản">
+      <div
+        className="switchacc-gw-pool-bar"
+        onClick={onOpenPoolPanel}
+        style={{ cursor: 'pointer' }}
+        title={tr('Xem chi tiết pool tài khoản', 'View account pool details', '查看账号池详情')}
+      >
         <span className="switchacc-gw-pool-left">{poolSummaryLeft}</span>
         <span className="switchacc-gw-pool-right">{poolSummaryRight}</span>
       </div>
 
       <div className="switchacc-gw-health-row">
-        <span className="switchacc-gw-health-label">{en ? 'Account Status' : 'Trạng thái tài khoản'}</span>
+        <span className="switchacc-gw-health-label">
+          {tr('Trạng thái tài khoản', 'Account Status', '账号状态')}
+        </span>
         <span className={`switchacc-gw-health-val${errCount > 0 ? ' has-warn' : ''}`}>
           {errCount > 0
-            ? (en ? `${okCount} OK / ${errCount} warning` : `${okCount} OK / ${errCount} cảnh báo`)
-            : (en ? `All OK ${okCount}` : `Tất cả OK ${okCount}`)}
+            ? tr(
+                `${okCount} OK / ${errCount} cảnh báo`,
+                `${okCount} OK / ${errCount} warning`,
+                `${okCount} OK / ${errCount} 警告`,
+              )
+            : tr(`Tất cả OK ${okCount}`, `All OK ${okCount}`, `全部 OK ${okCount}`)}
         </span>
       </div>
 
       <div className="switchacc-gw-scope-footer">
         <span className="switchacc-gw-scope-note">{scopeNote}</span>
         <span className={`switchacc-gw-mode-tag${autoSwitch ? ' on' : ''}`}>
-          {autoSwitch ? 'Auto-Switch' : (en ? 'Standard' : 'Chuẩn')}
+          {autoSwitch ? 'Auto-Switch' : tr('Chuẩn', 'Standard', '标准')}
         </span>
       </div>
 
@@ -193,7 +204,11 @@ export function ProviderGatewayCard({
             type="button"
             className="card-action-btn"
             onClick={onAddAccount}
-            title="Thêm vào dịch vụ API (Thành viên bộ sưu tập)"
+            title={tr(
+              'Thêm vào dịch vụ API (Thành viên bộ sưu tập)',
+              'Add to API service (Pool member)',
+              '添加到 API 服务（池成员）',
+            )}
           >
             <FolderPlus size={14} />
           </button>
@@ -201,7 +216,7 @@ export function ProviderGatewayCard({
             type="button"
             className="card-action-btn"
             onClick={onOpenFolder}
-            title="Khởi chạy CLI nhanh"
+            title={tr('Khởi chạy CLI nhanh', 'Quick launch CLI', '快速启动 CLI')}
           >
             <Terminal size={14} />
           </button>
@@ -209,7 +224,7 @@ export function ProviderGatewayCard({
             type="button"
             className="card-action-btn"
             onClick={onOpenPoolPanel}
-            title="Bảng trạng thái pool tài khoản"
+            title={tr('Bảng trạng thái pool tài khoản', 'Account pool status panel', '账号池状态面板')}
           >
             <Database size={14} />
           </button>
@@ -217,7 +232,7 @@ export function ProviderGatewayCard({
             type="button"
             className="card-action-btn"
             onClick={onOpenDetails}
-            title="Mở thống kê mức dùng phiên"
+            title={tr('Mở thống kê mức dùng phiên', 'Open session usage stats', '打开会话用量统计')}
           >
             <ExternalLink size={14} />
           </button>
@@ -226,7 +241,7 @@ export function ProviderGatewayCard({
             className="card-action-btn"
             onClick={handleRefreshClick}
             disabled={spinning}
-            title="Làm mới hạn mức toàn pool"
+            title={tr('Làm mới hạn mức toàn pool', 'Refresh quota for entire pool', '刷新全池配额')}
           >
             <RefreshCw size={14} className={spinning ? 'loading-spinner' : ''} />
           </button>
@@ -234,7 +249,7 @@ export function ProviderGatewayCard({
             type="button"
             className="card-action-btn success"
             onClick={onLaunchApp}
-            title="Khởi chạy ứng dụng Desktop / CLI"
+            title={tr('Khởi chạy ứng dụng Desktop / CLI', 'Launch Desktop / CLI app', '启动桌面端 / CLI 应用')}
           >
             <Play size={14} />
           </button>
@@ -242,7 +257,11 @@ export function ProviderGatewayCard({
             type="button"
             className={`card-action-btn${autoSwitch ? ' active' : ''}`}
             onClick={onToggleAutoSwitch}
-            title={autoSwitch ? 'Tắt Auto-Switch' : 'Bật Auto-Switch'}
+            title={
+              autoSwitch
+                ? tr('Tắt Auto-Switch', 'Disable Auto-Switch', '关闭 Auto-Switch')
+                : tr('Bật Auto-Switch', 'Enable Auto-Switch', '开启 Auto-Switch')
+            }
           >
             <Power size={14} />
           </button>

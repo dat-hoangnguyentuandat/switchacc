@@ -8,6 +8,7 @@ import {
   X,
 } from 'lucide-react';
 import { RobotIcon } from '../icons/RobotIcon';
+import { useI18n } from '../utils/i18n';
 
 export interface ApiCollectionAccountItem {
   id: string;
@@ -85,6 +86,7 @@ export function ApiCollectionModal({
   onClose,
   onSaved,
 }: ApiCollectionModalProps) {
+  const { tr } = useI18n();
   const storageKey = `switchacc.apiCollection.${platform}`;
   const [cfg, setCfg] = useState<StoredCollectionConfig>(() => {
     const loaded = loadCollectionConfig(storageKey);
@@ -185,8 +187,12 @@ export function ApiCollectionModal({
     }
     const avg5 = cnt5h ? Math.round(sum5h / cnt5h) : 0;
     const avgW = cntW ? Math.round(sumW / cntW) : 0;
-    return `Tất cả (${accounts.length}) · 5h ${avg5}% · Tuần ${avgW}%`;
-  }, [accounts]);
+    return tr(
+      `Tất cả (${accounts.length}) · 5h ${avg5}% · Tuần ${avgW}%`,
+      `All (${accounts.length}) · 5h ${avg5}% · Weekly ${avgW}%`,
+      `全部 (${accounts.length}) · 5小时 ${avg5}% · 周 ${avgW}%`,
+    );
+  }, [accounts, tr]);
 
   const handleSave = () => {
     try {
@@ -230,7 +236,7 @@ export function ApiCollectionModal({
             >
               <Server size={16} />
             </div>
-            <h3>Thêm vào dịch vụ API</h3>
+            <h3>{tr('Thêm vào dịch vụ API', 'Add to API Service', '添加到 API 服务')}</h3>
           </div>
           <button type="button" className="btn btn-secondary icon-only" onClick={onClose}>
             <X size={15} />
@@ -249,7 +255,7 @@ export function ApiCollectionModal({
             }}
           >
             <FolderPlus size={15} style={{ color: '#a1c6e4' }} />
-            <span>Thành viên bộ sưu tập</span>
+            <span>{tr('Thành viên bộ sưu tập', 'Collection Members', '集合成员')}</span>
           </div>
 
           {/* Sticky session + notification + session mapping + strategy bar */}
@@ -272,7 +278,7 @@ export function ApiCollectionModal({
                 checked={cfg.stickyEnabled}
                 onChange={(e) => setCfg((p) => ({ ...p, stickyEnabled: e.target.checked }))}
               />
-              <span>Gắn phiên</span>
+              <span>{tr('Gắn phiên', 'Sticky Session', '会话粘滞')}</span>
             </label>
             <input
               type="number"
@@ -285,18 +291,20 @@ export function ApiCollectionModal({
                 setCfg((p) => ({ ...p, stickySeconds: Math.max(60, Number(e.target.value) || 3600) }))
               }
             />
-            <span style={{ color: 'var(--text-muted)' }}>giây</span>
+            <span style={{ color: 'var(--text-muted)' }}>{tr('giây', 'sec', '秒')}</span>
 
-            <span style={{ color: 'var(--text-secondary)', marginLeft: 4 }}>Thông báo đổi tài khoản</span>
+            <span style={{ color: 'var(--text-secondary)', marginLeft: 4 }}>
+              {tr('Thông báo đổi tài khoản', 'Switch Notice', '切换通知')}
+            </span>
             <select
               className="switchacc-toolbar-select"
               style={{ height: 30 }}
               value={cfg.notifyMode}
               onChange={(e) => setCfg((p) => ({ ...p, notifyMode: e.target.value as any }))}
             >
-              <option value="notify">Nhắc nhở</option>
-              <option value="silent">Im lặng</option>
-              <option value="auto">Tự động</option>
+              <option value="notify">{tr('Nhắc nhở', 'Notify', '提醒')}</option>
+              <option value="silent">{tr('Im lặng', 'Silent', '静默')}</option>
+              <option value="auto">{tr('Tự động', 'Auto', '自动')}</option>
             </select>
 
             <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, cursor: 'pointer', marginLeft: 4 }}>
@@ -305,7 +313,7 @@ export function ApiCollectionModal({
                 checked={cfg.mapSessionId}
                 onChange={(e) => setCfg((p) => ({ ...p, mapSessionId: e.target.checked }))}
               />
-              <span>Ánh xạ ID phiên</span>
+              <span>{tr('Ánh xạ ID phiên', 'Map Session ID', '映射会话 ID')}</span>
             </label>
 
             <select
@@ -314,9 +322,9 @@ export function ApiCollectionModal({
               value={cfg.strategy}
               onChange={(e) => setCfg((p) => ({ ...p, strategy: e.target.value as any }))}
             >
-              <option value="auto">Tự động (khuyến nghị)</option>
-              <option value="highest_quota">Ưu tiên hạn mức cao</option>
-              <option value="round_robin">Xoay vòng (Round-robin)</option>
+              <option value="auto">{tr('Tự động (khuyến nghị)', 'Auto (Recommended)', '自动（推荐）')}</option>
+              <option value="highest_quota">{tr('Ưu tiên hạn mức cao', 'Highest Quota First', '优先高配额')}</option>
+              <option value="round_robin">{tr('Xoay vòng (Round-robin)', 'Round-robin', '轮询 (Round-robin)')}</option>
             </select>
           </div>
 
@@ -326,7 +334,7 @@ export function ApiCollectionModal({
               <Search size={14} className="search-icon" />
               <input
                 type="text"
-                placeholder="Tìm kiếm tài khoản..."
+                placeholder={tr('Tìm kiếm tài khoản...', 'Search accounts...', '搜索账号...')}
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
               />
@@ -345,7 +353,7 @@ export function ApiCollectionModal({
               value={tagFilter}
               onChange={(e) => setTagFilter(e.target.value)}
             >
-              <option value="ALL">Lọc thẻ</option>
+              <option value="ALL">{tr('Lọc thẻ', 'Filter Tags', '筛选标签')}</option>
               {allTags.map((tg) => (
                 <option key={tg} value={tg}>
                   {tg}
@@ -358,10 +366,10 @@ export function ApiCollectionModal({
               value={tierFilter}
               onChange={(e) => setTierFilter(e.target.value)}
             >
-              <option value="ALL">Tất cả gói</option>
-              {allTiers.map((tr) => (
-                <option key={tr} value={tr}>
-                  {tr}
+              <option value="ALL">{tr('Tất cả gói', 'All Tiers', '全部套餐')}</option>
+              {allTiers.map((tierItem) => (
+                <option key={tierItem} value={tierItem}>
+                  {tierItem}
                 </option>
               ))}
             </select>
@@ -387,10 +395,16 @@ export function ApiCollectionModal({
                 checked={allFilteredSelected}
                 onChange={toggleAllFiltered}
               />
-              <span>Chọn tất cả ({filtered.length} tài khoản)</span>
+              <span>
+                {tr(
+                  `Chọn tất cả (${filtered.length} tài khoản)`,
+                  `Select All (${filtered.length} accounts)`,
+                  `全选（${filtered.length} 个账号）`,
+                )}
+              </span>
             </label>
             <span>
-              Đã chọn:{' '}
+              {tr('Đã chọn:', 'Selected:', '已选：')}{' '}
               <strong style={{ color: 'var(--text-primary)' }}>
                 {accounts.filter((a) => cfg.members[a.id]?.selected).length} / {accounts.length}
               </strong>
@@ -401,7 +415,7 @@ export function ApiCollectionModal({
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
             {filtered.length === 0 ? (
               <div style={{ padding: 24, textAlign: 'center', color: 'var(--text-muted)', fontSize: 13 }}>
-                Không có tài khoản nào phù hợp bộ lọc.
+                {tr('Không có tài khoản nào phù hợp bộ lọc.', 'No accounts match the filter.', '没有符合筛选条件的账号。')}
               </div>
             ) : (
               filtered.map((acc) => {
@@ -462,28 +476,32 @@ export function ApiCollectionModal({
                     </label>
 
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                      <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>Ưu tiên</span>
+                      <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                        {tr('Ưu tiên', 'Priority', '优先级')}
+                      </span>
                       <select
                         className="switchacc-toolbar-select"
                         style={{ height: 28, fontSize: 11.5 }}
                         value={m.priority}
                         onChange={(e) => updateMember(acc.id, { priority: e.target.value as any })}
                       >
-                        <option value="normal">Bình thường</option>
-                        <option value="high">Cao</option>
-                        <option value="low">Thấp</option>
+                        <option value="normal">{tr('Bình thường', 'Normal', '普通')}</option>
+                        <option value="high">{tr('Cao', 'High', '高')}</option>
+                        <option value="low">{tr('Thấp', 'Low', '低')}</option>
                       </select>
 
-                      <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>Hình ảnh</span>
+                      <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                        {tr('Hình ảnh', 'Images', '图像')}
+                      </span>
                       <select
                         className="switchacc-toolbar-select"
                         style={{ height: 28, fontSize: 11.5 }}
                         value={m.imageMode}
                         onChange={(e) => updateMember(acc.id, { imageMode: e.target.value as any })}
                       >
-                        <option value="default">Mặc định</option>
-                        <option value="on">Bật</option>
-                        <option value="off">Tắt</option>
+                        <option value="default">{tr('Mặc định', 'Default', '默认')}</option>
+                        <option value="on">{tr('Bật', 'On', '开启')}</option>
+                        <option value="off">{tr('Tắt', 'Off', '关闭')}</option>
                       </select>
 
                       <span className={`tier-badge ${tier.toLowerCase()}`}>{tier}</span>
@@ -493,7 +511,7 @@ export function ApiCollectionModal({
                           className="switchacc-gw-chip"
                           style={{ fontSize: 11.5, ...pctBadgeStyle(acc.pct5h) }}
                         >
-                          5h {Math.round(acc.pct5h)}%
+                          {tr('5h', '5h', '5小时')} {Math.round(acc.pct5h)}%
                         </span>
                       )}
                       {typeof acc.pctWeekly === 'number' && (
@@ -501,7 +519,7 @@ export function ApiCollectionModal({
                           className="switchacc-gw-chip"
                           style={{ fontSize: 11.5, ...pctBadgeStyle(acc.pctWeekly) }}
                         >
-                          Tuần {Math.round(acc.pctWeekly)}%
+                          {tr('Tuần', 'Weekly', '周')} {Math.round(acc.pctWeekly)}%
                         </span>
                       )}
                       {acc.tags.length > 0 && (
@@ -520,10 +538,10 @@ export function ApiCollectionModal({
 
         <div className="switchacc-modal-footer">
           <button type="button" className="btn btn-secondary" onClick={onClose}>
-            Hủy
+            {tr('Hủy', 'Cancel', '取消')}
           </button>
           <button type="button" className="btn btn-primary" onClick={handleSave}>
-            Lưu bộ
+            {tr('Lưu bộ', 'Save Collection', '保存集合')}
           </button>
         </div>
       </div>

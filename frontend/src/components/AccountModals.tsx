@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { X, Plus, Copy, Check, Download, Trash2, Tag, FileText, History, Info } from 'lucide-react';
 import type { SwitchHistoryEntryDTO } from '../api';
+import { useI18n } from '../utils/i18n';
 
 export function TagModal({
   email,
@@ -13,6 +14,7 @@ export function TagModal({
   onSave: (tags: string[]) => Promise<void>;
   onClose: () => void;
 }) {
+  const { tr } = useI18n();
   const [tags, setTags] = useState<string[]>(initialTags || []);
   const [draft, setDraft] = useState('');
   const [saving, setSaving] = useState(false);
@@ -32,7 +34,7 @@ export function TagModal({
         <div className="switchacc-modal-header">
           <h3 style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <Tag size={15} />
-            <span>Chỉnh sửa thẻ - {email}</span>
+            <span>{tr('Chỉnh sửa thẻ', 'Edit Tags', '编辑标签')} - {email}</span>
           </h3>
           <button type="button" className="btn btn-secondary icon-only" onClick={onClose}>
             <X size={15} />
@@ -42,7 +44,11 @@ export function TagModal({
           <div style={{ display: 'flex', gap: 8 }}>
             <input
               className="switchacc-input"
-              placeholder="Nhập tên thẻ (ví dụ: VIP, Team, Dự phòng)..."
+              placeholder={tr(
+                'Nhập tên thẻ (ví dụ: VIP, Team, Dự phòng)...',
+                'Enter tag name (e.g. VIP, Team, Backup)...',
+                '输入标签名称（例如：VIP、Team、备用）...',
+              )}
               value={draft}
               onChange={(e) => setDraft(e.target.value)}
               onKeyDown={(e) => {
@@ -54,12 +60,14 @@ export function TagModal({
             />
             <button type="button" className="btn btn-secondary" onClick={addTag}>
               <Plus size={14} />
-              <span>Thêm</span>
+              <span>{tr('Thêm', 'Add', '添加')}</span>
             </button>
           </div>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, minHeight: 34 }}>
             {tags.length === 0 ? (
-              <span style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>Chưa có thẻ nào.</span>
+              <span style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>
+                {tr('Chưa có thẻ nào.', 'No tags yet.', '暂无标签。')}
+              </span>
             ) : (
               tags.map((t) => (
                 <span key={t} className="switchacc-tag-chip">
@@ -67,7 +75,7 @@ export function TagModal({
                   <button
                     type="button"
                     onClick={() => setTags(tags.filter((x) => x !== t))}
-                    aria-label="Xóa thẻ"
+                    aria-label={tr('Xóa thẻ', 'Remove tag', '删除标签')}
                   >
                     <X size={11} />
                   </button>
@@ -78,7 +86,7 @@ export function TagModal({
         </div>
         <div className="switchacc-modal-footer">
           <button type="button" className="btn btn-secondary" onClick={onClose}>
-            Hủy
+            {tr('Hủy', 'Cancel', '取消')}
           </button>
           <button
             type="button"
@@ -94,7 +102,7 @@ export function TagModal({
               }
             }}
           >
-            Lưu thẻ
+            {tr('Lưu thẻ', 'Save Tags', '保存标签')}
           </button>
         </div>
       </div>
@@ -113,6 +121,7 @@ export function NoteModal({
   onSave: (note: string) => Promise<void>;
   onClose: () => void;
 }) {
+  const { tr } = useI18n();
   const [note, setNote] = useState(initialNote || '');
   const [saving, setSaving] = useState(false);
 
@@ -122,7 +131,7 @@ export function NoteModal({
         <div className="switchacc-modal-header">
           <h3 style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <FileText size={15} />
-            <span>Ghi chú tài khoản - {email}</span>
+            <span>{tr('Ghi chú tài khoản', 'Account Note', '账号备注')} - {email}</span>
           </h3>
           <button type="button" className="btn btn-secondary icon-only" onClick={onClose}>
             <X size={15} />
@@ -132,14 +141,18 @@ export function NoteModal({
           <textarea
             className="switchacc-input switchacc-textarea"
             style={{ minHeight: 140, fontFamily: 'inherit' }}
-            placeholder="Ghi chú riêng cho tài khoản (ngày gia hạn, nguồn mua, ghi chú dự án)..."
+            placeholder={tr(
+              'Ghi chú riêng cho tài khoản (ngày gia hạn, nguồn mua, ghi chú dự án)...',
+              'Private note for this account (renewal date, source, project notes)...',
+              '账号私人备注（续费日期、来源、项目备注等）...',
+            )}
             value={note}
             onChange={(e) => setNote(e.target.value)}
           />
         </div>
         <div className="switchacc-modal-footer">
           <button type="button" className="btn btn-secondary" onClick={onClose}>
-            Đóng
+            {tr('Đóng', 'Close', '关闭')}
           </button>
           <button
             type="button"
@@ -155,7 +168,7 @@ export function NoteModal({
               }
             }}
           >
-            Lưu ghi chú
+            {tr('Lưu ghi chú', 'Save Note', '保存备注')}
           </button>
         </div>
       </div>
@@ -176,6 +189,7 @@ export function ExportModal({
   onClose: () => void;
   onToast: (msg: string) => void;
 }) {
+  const { tr } = useI18n();
   const [copied, setCopied] = useState(false);
 
   const handleDownload = () => {
@@ -186,7 +200,7 @@ export function ExportModal({
     a.download = filename;
     a.click();
     URL.revokeObjectURL(url);
-    onToast(`Đã tải xuống ${filename}`);
+    onToast(tr(`Đã tải xuống ${filename}`, `Downloaded ${filename}`, `已下载 ${filename}`));
   };
 
   return (
@@ -208,7 +222,7 @@ export function ExportModal({
         </div>
         <div className="switchacc-modal-footer">
           <button type="button" className="btn btn-secondary" onClick={onClose}>
-            Đóng
+            {tr('Đóng', 'Close', '关闭')}
           </button>
           <button
             type="button"
@@ -216,16 +230,16 @@ export function ExportModal({
             onClick={() => {
               void navigator.clipboard?.writeText(jsonContent);
               setCopied(true);
-              onToast('Đã sao chép JSON vào clipboard');
+              onToast(tr('Đã sao chép JSON vào clipboard', 'Copied JSON to clipboard', '已复制 JSON 到剪贴板'));
               setTimeout(() => setCopied(false), 1600);
             }}
           >
             {copied ? <Check size={14} /> : <Copy size={14} />}
-            <span>{copied ? 'Đã chép' : 'Sao chép JSON'}</span>
+            <span>{copied ? tr('Đã chép', 'Copied', '已复制') : tr('Sao chép JSON', 'Copy JSON', '复制 JSON')}</span>
           </button>
           <button type="button" className="btn btn-primary" onClick={handleDownload}>
             <Download size={14} />
-            <span>Tải file .json</span>
+            <span>{tr('Tải file .json', 'Download .json', '下载 .json 文件')}</span>
           </button>
         </div>
       </div>
@@ -244,6 +258,7 @@ export function HistoryModal({
   onClear: () => Promise<void>;
   onClose: () => void;
 }) {
+  const { tr } = useI18n();
   return (
     <div className="switchacc-modal-backdrop" onClick={onClose}>
       <div className="switchacc-modal" style={{ width: 'min(640px, 100%)' }} onClick={(e) => e.stopPropagation()}>
@@ -259,7 +274,7 @@ export function HistoryModal({
         <div className="switchacc-modal-body" style={{ maxHeight: 380, overflowY: 'auto' }}>
           {items.length === 0 ? (
             <div style={{ padding: '24px 0', textAlign: 'center', color: 'var(--text-muted)', fontSize: 13 }}>
-              Chưa có lịch sử chuyển tài khoản nào.
+              {tr('Chưa có lịch sử chuyển tài khoản nào.', 'No account switch history yet.', '暂无账号切换记录。')}
             </div>
           ) : (
             items.map((h, i) => (
@@ -271,7 +286,7 @@ export function HistoryModal({
                 <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, marginTop: 4 }}>
                   <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>{h.message}</span>
                   <span className={`switchacc-gw-status${h.success ? ' is-running' : ''}`}>
-                    {h.success ? 'Thành công' : 'Lỗi'}
+                    {h.success ? tr('Thành công', 'Success', '成功') : tr('Lỗi', 'Error', '失败')}
                   </span>
                 </div>
               </div>
@@ -282,11 +297,11 @@ export function HistoryModal({
           {items.length > 0 && (
             <button type="button" className="btn btn-secondary" onClick={onClear}>
               <Trash2 size={14} />
-              <span>Xóa lịch sử</span>
+              <span>{tr('Xóa lịch sử', 'Clear History', '清空记录')}</span>
             </button>
           )}
           <button type="button" className="btn btn-primary" onClick={onClose}>
-            Đóng
+            {tr('Đóng', 'Close', '关闭')}
           </button>
         </div>
       </div>
@@ -305,6 +320,7 @@ export function DetailsModal({
   errorText?: string;
   onClose: () => void;
 }) {
+  const { tr } = useI18n();
   return (
     <div className="switchacc-modal-backdrop" onClick={onClose}>
       <div className="switchacc-modal" style={{ width: 'min(560px, 100%)' }} onClick={(e) => e.stopPropagation()}>
@@ -328,7 +344,7 @@ export function DetailsModal({
         </div>
         <div className="switchacc-modal-footer">
           <button type="button" className="btn btn-primary" onClick={onClose}>
-            Đóng
+            {tr('Đóng', 'Close', '关闭')}
           </button>
         </div>
       </div>

@@ -1,4 +1,5 @@
 import { Rows3 } from 'lucide-react';
+import { useI18n } from '../utils/i18n';
 
 interface PaginationControlsProps {
   totalItems: number;
@@ -21,16 +22,19 @@ export function PaginationControls({
   onPageSizeChange,
   onPreviousPage,
   onNextPage,
-  language = 'vi',
 }: PaginationControlsProps) {
-  const en = language === 'en';
+  const { tr } = useI18n();
   const start = totalItems === 0 ? 0 : (currentPage - 1) * pageSize + 1;
   const end = Math.min(totalItems, currentPage * pageSize);
 
   return (
     <div className="pagination-container switchacc-pagination">
       <div className="pagination-info">
-        {en ? `Showing ${start} - ${end} of ${totalItems} items` : `Hiển thị ${start} - ${end} trong tổng số ${totalItems} bản ghi`}
+        {tr(
+          `Hiển thị ${start} - ${end} trong tổng số ${totalItems} bản ghi`,
+          `Showing ${start} - ${end} of ${totalItems} items`,
+          `显示第 ${start} - ${end} 项，共 ${totalItems} 项`,
+        )}
       </div>
 
       <div className="pagination-controls">
@@ -39,11 +43,11 @@ export function PaginationControls({
           <select
             value={pageSize}
             onChange={(e) => onPageSizeChange(Number(e.target.value))}
-            aria-label={en ? 'Items per page' : 'Số bản ghi mỗi trang'}
+            aria-label={tr('Số bản ghi mỗi trang', 'Items per page', '每页显示数量')}
           >
             {PAGE_SIZES.map((sz) => (
               <option key={sz} value={sz}>
-                {en ? `${sz} / page` : `${sz} bản ghi/trang`}
+                {tr(`${sz} bản ghi/trang`, `${sz} / page`, `${sz} 条/页`)}
               </option>
             ))}
           </select>
@@ -56,10 +60,14 @@ export function PaginationControls({
             onClick={onPreviousPage}
             disabled={currentPage <= 1}
           >
-            {en ? 'Prev' : 'Trang trước'}
+            {tr('Trang trước', 'Prev', '上一页')}
           </button>
           <span className="pagination-page">
-            {en ? `Page ${currentPage} / ${Math.max(1, totalPages)}` : `Trang ${currentPage} / ${Math.max(1, totalPages)}`}
+            {tr(
+              `Trang ${currentPage} / ${Math.max(1, totalPages)}`,
+              `Page ${currentPage} / ${Math.max(1, totalPages)}`,
+              `第 ${currentPage} / ${Math.max(1, totalPages)} 页`,
+            )}
           </span>
           <button
             type="button"
@@ -67,7 +75,7 @@ export function PaginationControls({
             onClick={onNextPage}
             disabled={currentPage >= totalPages}
           >
-            {en ? 'Next' : 'Trang sau'}
+            {tr('Trang sau', 'Next', '下一页')}
           </button>
         </div>
       </div>
