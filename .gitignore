@@ -1,0 +1,51 @@
+# Compiled binaries & build artifacts
+*.exe
+*.dll
+*.so
+*.dylib
+*.test
+*.out
+*.msi
+*.zip
+*.tar.gz
+/dist/
+build/
+ui/webui/dist/*
+!ui/webui/dist/.gitkeep
+
+# Keep Windows icon resource for switcher
+*.syso
+!cmd/switcher/rsrc_windows_amd64.syso
+
+# Node / Frontend
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+npm-debug.log*
+
+# Runtime state & logs
+logs/
+accounts_store/
+discovered_accounts/
+codex_accounts_store/
+*.log
+*.db
+*.db-shm
+*.db-wal
+*.WebView2/
+
+# Secrets & environment files
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Editor & OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
+AGENTS.md
+CLAUDE.md
