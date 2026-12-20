@@ -14,6 +14,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: windows-release
+  cancel-in-progress: false
+
 jobs:
   release-windows:
     name: Build & Publish Windows Release
@@ -38,13 +42,13 @@ jobs:
       - name: Resolve version
         id: ver
         shell: pwsh
+        env:
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          if ("${{ github.event_name }}" -eq "workflow_dispatch") {
-            $tag = "${{ inputs.tag }}".Trim()
-          } else {
-            $tag = "${{ github.ref_name }}".Trim()
-          }
+          $tag = $env:RELEASE_TAG.Trim()
           if (-not $tag.StartsWith("v")) { $tag = "v$tag" }
+          ./.github/scripts/release.ps1 -Tag $tag
           $version = $tag.TrimStart("v")
           $commit = (git rev-parse --short HEAD).Trim()
           "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
@@ -56,6 +60,7 @@ jobs:
         shell: pwsh
         run: |
           npm ci
+          if ($LASTEXITCODE) { throw "Dependency installation failed" }
           npm run build
 
       - name: Run Go tests
@@ -80,17 +85,26 @@ jobs:
           $env:GOOS = "windows"
           $env:GOARCH = "amd64"
           go build -ldflags $ldflags -o switchacc-windows-amd64.exe ./cmd/switcher
+          if ($LASTEXITCODE) { throw "Build failed" }
 
           $hash = (Get-FileHash -Algorithm SHA256 switchacc-windows-amd64.exe).Hash.ToLower()
           "$hash  switchacc-windows-amd64.exe" | Set-Content -Path checksums.txt -Encoding ascii
 
-      - name: Publish directly to GitHub Release (no workflow artifacts stored)
+      - name: Publish Windows release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.ver.outputs.tag }}
           name: switchacc ${{ steps.ver.outputs.tag }}
           generate_release_notes: true
           make_latest: true
+          overwrite_files: true
+          fail_on_unmatched_files: true
           files: |
             switchacc-windows-amd64.exe
             checksums.txt
+
+      - name: Verify uploaded files and remove older releases
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./.github/scripts/release.ps1 -Tag ${{ steps.ver.outputs.tag }} -Prune
