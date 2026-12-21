@@ -62,6 +62,15 @@ func mergeContinuationSummaries(a, b *continuation.ContinuationSummary) *continu
 	return out
 }
 
+func restoreSnapshot(path string, fallback []continuation.ActiveThread) []continuation.ActiveThread {
+	if path != "" {
+		if snapshot, err := continuation.ReadSnapshot(path); err == nil && len(snapshot.ActiveThreads) > 0 {
+			return snapshot.ActiveThreads
+		}
+	}
+	return fallback
+}
+
 // SwitchAccount switches the active Antigravity session to targetEmail using default SwitchOptions.
 func (m *AccountManager) SwitchAccount(ctx context.Context, targetEmail string) (*SwitchResult, error) {
 	return m.SwitchAccountWithOptions(ctx, targetEmail, SwitchOptions{})
@@ -80,56 +89,10 @@ func (m *AccountManager) SwitchAccountWithOptions(ctx context.Context, targetEma
 		if m.store == nil {
 			return errors.New("account store is not initialized")
 		}
-		targetTok, gerr := m.store.GetAccount(normTarget)
-		if gerr != nil || targetTok == nil || !targetTok.IsValid() {
+		// Check the target before disturbing the running session.
+		if target, err := m.store.GetAccount(normTarget); err != nil || !target.IsValid() {
 			return fmt.Errorf("target account not found in account store: %s", normTarget)
 		}
-
-		// 1. Capture previous active identity and save latest live token if applicable
-		prevEmail, _, _ := m.captureSessionInternal(mutCtx)
-
-		// 2. Refresh target token before writing to live slots
-		tokCopy := *targetTok
-		if refreshed, rerr := connector.EnsureFreshToken(mutCtx, m.oauthRefresher, &tokCopy); rerr == nil && refreshed {
-			_ = m.store.SaveAccount(normTarget, &tokCopy)
-		}
-
-		// 3. Capture active desktop & CLI threads + running CLI instances before credential swap
-		var capturedThreads []continuation.ActiveThread
-		if !opts.SkipContinuation && m.continuation != nil {
-			_, threads, _ := m.continuation.CaptureSnapshot(continuation.CaptureRequest{
-				Now:              time.Now(),
-				InterruptedHints: opts.InterruptedHints,
-				IsFreeAccount:    opts.IsFreeAccount,
-			})
-			capturedThreads = threads
-		}
-
-		var capturedCLIThreads []continuation.ActiveThread
-		if !opts.SkipContinuation && m.cliContinuation != nil {
-			_, cliThreads, _ := m.cliContinuation.CaptureSnapshot(continuation.CaptureRequest{
-				Now:              time.Now(),
-				InterruptedHints: opts.InterruptedHints,
-				IsFreeAccount:    opts.IsFreeAccount,
-			})
-			capturedCLIThreads = cliThreads
-		}
-
-		var cliInstances []clireloader.CLIInstance
-		if m.cliReloader != nil && m.cliReloader.HasRunningCLI() {
-			cliInstances, _ = m.cliReloader.CaptureInstances()
-			if len(cliInstances) > 0 {
-				_ = m.cliReloader.StopInstances(mutCtx, cliInstances)
-			}
-		}
-
-		relaunchStoppedCLI := func() {
-			if len(cliInstances) > 0 && m.cliReloader != nil {
-				_, _ = m.cliReloader.RelaunchAndContinue(mutCtx, cliInstances, "")
-			}
-		}
-
-		// 3b. Best-effort pre-switch AuthLogout on running desktop LS before writing new credentials
 		desktopRunning := m.isDesktopRunning(mutCtx)
 		if desktopRunning {
 			if info, derr := m.discoverLanguageServer(mutCtx); derr == nil && info != nil {
@@ -137,7 +100,69 @@ func (m *AccountManager) SwitchAccountWithOptions(ctx context.Context, targetEma
 			}
 		}
 
-		// 4. Write target token to live credential slots and enforce consistency verification
+		var desktopPath, cliPath string
+		var capturedThreads, capturedCLIThreads []continuation.ActiveThread
+		req := continuation.CaptureRequest{Now: time.Now(), InterruptedHints: opts.InterruptedHints, IsFreeAccount: opts.IsFreeAccount}
+		if !opts.SkipContinuation && m.continuation != nil {
+			desktopPath, capturedThreads, _ = m.continuation.CaptureSnapshot(req)
+		}
+		var cliInstances []clireloader.CLIInstance
+		if m.cliReloader != nil {
+			cliInstances, _ = m.cliReloader.CaptureInstances()
+		}
+		if !opts.SkipContinuation && m.cliContinuation != nil && len(cliInstances) > 0 {
+			cliPath, capturedCLIThreads, _ = m.cliContinuation.CaptureSnapshot(req)
+		}
+
+		// Capture may update the target itself, so read it afterwards.
+		prevEmail, _, _ := m.captureSessionInternal(mutCtx)
+		targetTok, gerr := m.store.GetAccount(normTarget)
+		if gerr != nil || targetTok == nil || !targetTok.IsValid() {
+			return fmt.Errorf("target account not found in account store: %s", normTarget)
+		}
+
+		tokCopy := *targetTok
+		if targetTok.RefreshToken != "" {
+			refreshed, rerr := connector.EnsureSwitchToken(mutCtx, m.oauthRefresher, &tokCopy)
+			if rerr != nil {
+				if err := mutCtx.Err(); err != nil {
+					return err
+				}
+				// The IDE can renew a stored grant independently. Never replace it with a failed response.
+				LogSwitchEvent(opts.TimelineDir, "switch_refresh_failed", "Using the stored grant after refresh failed", map[string]any{
+					"target_email": normTarget, "expired": !tokCopy.Expiry.After(time.Now()),
+				})
+			}
+			if refreshed {
+				if err := m.store.UpdateAccountTelemetryMetadata(normTarget, "", "", nil, targetTok, &tokCopy); err != nil {
+					return fmt.Errorf("save refreshed switch target: %w", err)
+				}
+			}
+		}
+
+		if len(cliInstances) > 0 {
+			if err := m.cliReloader.StopInstances(mutCtx, cliInstances); err != nil {
+				return fmt.Errorf("stop CLI before switch: %w", err)
+			}
+		}
+		relaunchStoppedCLI := func() {
+			if len(cliInstances) > 0 {
+				_, _ = m.cliReloader.Relaunch(mutCtx, cliInstances)
+			}
+		}
+
+		// The IDE reads app storage when the new credential becomes visible.
+		isGcpTos := tokCopy.IsGcpTos != nil && *tokCopy.IsGcpTos
+		if m.reloader != nil {
+			if serr := reloader.SyncAppStorageToSWithGcp(m.reloader.StoragePath, normTarget, isGcpTos); serr != nil {
+				LogSwitchEvent(opts.TimelineDir, "app_storage_sync_error", fmt.Sprintf("failed syncing app storage for %s: %v", normTarget, serr), map[string]any{
+					"target_email": normTarget,
+					"is_gcp_tos":   isGcpTos,
+					"error":        serr.Error(),
+				})
+			}
+		}
+
 		writer := m.wincredWriter
 		if writer == nil {
 			writer = wincred.WriteToken
@@ -161,19 +186,7 @@ func (m *AccountManager) SwitchAccountWithOptions(ctx context.Context, targetEma
 			return fmt.Errorf("credential slot consistency check failed for %s: %w", normTarget, verr)
 		}
 
-		// 5. Sync desktop app storage (including isGcpTos)
-		isGcpTos := tokCopy.IsGcpTos != nil && *tokCopy.IsGcpTos
-		if m.reloader != nil {
-			if serr := reloader.SyncAppStorageToSWithGcp(m.reloader.StoragePath, normTarget, isGcpTos); serr != nil {
-				LogSwitchEvent(opts.TimelineDir, "app_storage_sync_error", fmt.Sprintf("failed syncing app storage for %s: %v", normTarget, serr), map[string]any{
-					"target_email": normTarget,
-					"is_gcp_tos":   isGcpTos,
-					"error":        serr.Error(),
-				})
-			}
-		}
-
-		// 6. Reload language server if desktop is running: A2 Hot-Sync -> A1 Kill LS fallback
+		// Reload language server if desktop is running: A2 Hot-Sync -> A1 Kill LS fallback
 		hotSwapped := false
 		var newInfo *connector.ServerInfo
 		if desktopRunning && m.reloader != nil {
@@ -246,26 +259,20 @@ func (m *AccountManager) SwitchAccountWithOptions(ctx context.Context, targetEma
 			}
 		}
 
-		// 7. Dispatch continuation for captured desktop and CLI threads
+		// Read the snapshots again after the language server has switched identities.
+		capturedThreads = restoreSnapshot(desktopPath, capturedThreads)
 		var contSummary *continuation.ContinuationSummary
-		if !opts.SkipContinuation && newInfo != nil {
-			client := connector.NewClient(newInfo)
-			if len(capturedThreads) > 0 && m.continuation != nil {
-				sum, _ := m.continuation.Dispatch(mutCtx, client, capturedThreads, opts.FallbackPrompt)
-				contSummary = mergeContinuationSummaries(contSummary, sum)
-			}
-			if len(capturedCLIThreads) > 0 && m.cliContinuation != nil {
-				cliSum, _ := m.cliContinuation.Dispatch(mutCtx, client, capturedCLIThreads, opts.FallbackPrompt)
-				contSummary = mergeContinuationSummaries(contSummary, cliSum)
-			}
+		if !opts.SkipContinuation && newInfo != nil && len(capturedThreads) > 0 && m.continuation != nil {
+			contSummary, _ = m.continuation.Dispatch(mutCtx, connector.NewClient(newInfo), capturedThreads, opts.FallbackPrompt)
 		}
 		if desktopRunning && m.reloader != nil {
 			_ = m.reloader.EnsureForeground()
 		}
 
-		// 8. Relaunch captured CLI instances
-		if len(cliInstances) > 0 && m.cliReloader != nil {
-			_, _ = m.cliReloader.RelaunchAndContinue(mutCtx, cliInstances, opts.FallbackPrompt)
+		if len(cliInstances) > 0 {
+			capturedCLIThreads = restoreSnapshot(cliPath, capturedCLIThreads)
+			cliSum := m.cliReloader.ResumeSnapshot(mutCtx, cliInstances, capturedCLIThreads, opts.FallbackPrompt)
+			contSummary = mergeContinuationSummaries(contSummary, cliSum)
 		}
 
 		completedAt := time.Now()

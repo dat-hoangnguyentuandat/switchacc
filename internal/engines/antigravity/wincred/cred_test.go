@@ -223,3 +223,24 @@ func TestWriteTokenUpdatesExistingSameTypeFileFallbackInPlace(t *testing.T) {
 		t.Fatalf("expected opposite unified file fallback to be deleted after legacy write")
 	}
 }
+
+func TestCandidatesExcludeInactiveSlots(t *testing.T) {
+	mem := setupIsolatedWincred(t)
+	legacy := &model.TokenData{AccessToken: "old"}
+	unified := &model.TokenData{AccessToken: "new", Unified: true}
+	mem["test-legacy-target"] = legacy
+	mem["test-unified-target"] = unified
+	if err := WriteFileFallbackToken(legacy); err != nil {
+		t.Fatal(err)
+	}
+	if err := WriteUnifiedFileFallbackToken(unified); err != nil {
+		t.Fatal(err)
+	}
+	if err := WriteUnifiedFlagFileAt(DefaultUnifiedSessionFlagPath()); err != nil {
+		t.Fatal(err)
+	}
+	c, err := ReadTokenCandidates()
+	if err != nil || len(c) != 2 || c[0].Token.AccessToken != "new" || c[1].Token.AccessToken != "old" {
+		t.Fatalf("expected only active keyring and file slots, got %d: %v", len(c), err)
+	}
+}

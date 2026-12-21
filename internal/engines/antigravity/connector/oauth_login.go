@@ -61,25 +61,13 @@ type GoogleOAuthConfig struct {
 
 // DefaultGoogleOAuthConfig returns the default Antigravity OAuth2 login configuration.
 func DefaultGoogleOAuthConfig(unified bool) GoogleOAuthConfig {
+	scopes := defaultUnifiedOAuthScopes
 	clientID := DefaultOAuthClientID
 	clientSecret := resolveOAuthClientSecret()
-	scopes := []string{
-		"openid",
-		"https://www.googleapis.com/auth/userinfo.email",
-		"https://www.googleapis.com/auth/userinfo.profile",
-		"https://www.googleapis.com/auth/cloud-platform",
-		"https://www.googleapis.com/auth/cclog",
-		"https://www.googleapis.com/auth/experimentsandconfigs",
-		"https://www.googleapis.com/auth/aicode",
-	}
 	if unified {
+		scopes = "https://www.googleapis.com/auth/flexible-api openid https://www.googleapis.com/auth/userinfo.email"
 		clientID = DefaultUnifiedOAuthClientID
 		clientSecret = resolveUnifiedOAuthClientSecret()
-		scopes = []string{
-			"https://www.googleapis.com/auth/flexible-api",
-			"openid",
-			"https://www.googleapis.com/auth/userinfo.email",
-		}
 	}
 	return GoogleOAuthConfig{
 		ClientID:           clientID,
@@ -88,7 +76,7 @@ func DefaultGoogleOAuthConfig(unified bool) GoogleOAuthConfig {
 		TokenURL:           DefaultOAuthTokenURL,
 		UserInfoURL:        DefaultOAuthUserInfoURL,
 		SuccessRedirectURL: "https://antigravity.google/auth-success?app=antigravity",
-		Scopes:             scopes,
+		Scopes:             strings.Fields(scopes),
 		Unified:            unified,
 	}
 }
@@ -352,9 +340,28 @@ func (s *GoogleOAuthSession) exchangeAndVerify(ctx context.Context, code string)
 		return nil, errors.New("oauth response missing access_token")
 	}
 
-	expiry := time.Now().UTC().Add(55 * time.Minute)
-	if tokenResp.ExpiresIn > 0 {
-		expiry = time.Now().UTC().Add(time.Duration(tokenResp.ExpiresIn) * time.Second)
+	if strings.TrimSpace(tokenResp.RefreshToken) == "" {
+		return nil, ErrNoRefreshToken
+	}
+	if tokenResp.ExpiresIn <= 0 {
+		tokenResp.ExpiresIn = 3600
+	}
+	expiry := time.Now().UTC().Add(time.Duration(tokenResp.ExpiresIn) * time.Second)
+	if s.cfg.Unified {
+		// Check the offline grant before replacing a previously working account.
+		r := NewGoogleOAuthRefresher(s.cfg.ClientID, s.cfg.ClientSecret, s.cfg.TokenURL, s.httpClient)
+		fresh, err := r.refreshUnified(ctx, s.cfg.ClientID, s.cfg.ClientSecret, tokenResp.RefreshToken)
+		if err != nil {
+			return nil, fmt.Errorf("initial unified refresh: %w", err)
+		}
+		tokenResp.AccessToken, expiry = fresh.AccessToken, fresh.Expiry
+		if strings.TrimSpace(fresh.RefreshToken) != "" {
+			tokenResp.RefreshToken = fresh.RefreshToken
+		}
+		if strings.TrimSpace(fresh.IDToken) != "" {
+			tokenResp.IDToken = fresh.IDToken
+		}
+		tokenResp.TokenType = fresh.TokenType
 	}
 
 	email := extractEmailFromIDToken(tokenResp.IDToken)
@@ -383,6 +390,7 @@ func (s *GoogleOAuthSession) exchangeAndVerify(ctx context.Context, code string)
 		Expiry:       expiry,
 		AuthMethod:   "oauth",
 		Unified:      s.cfg.Unified,
+		WriterID:     model.GenerateWriterID(),
 	}
 	if strings.TrimSpace(tok.TokenType) == "" {
 		tok.TokenType = "Bearer"

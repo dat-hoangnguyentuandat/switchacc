@@ -2,6 +2,7 @@ package telemetry
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"sync"
 	"time"
@@ -10,13 +11,19 @@ import (
 	"switchacc/internal/engines/antigravity/store"
 )
 
+const (
+	BatchTimeout        = 60 * time.Second
+	AccountTimeout      = 25 * time.Second
+	maxParallelAccounts = 5
+)
+
 // AccountSource provides stored accounts and metadata persistence for TelemetryPool.
 type AccountSource interface {
 	ListAccounts() ([]AccountTokenInfo, error)
 	GetAccountStatus(email string) (string, error)
 	GetRefreshToken(email string) (string, error)
 	GetTokenData(email string) (*model.TokenData, error)
-	UpdateAccountTelemetryMetadata(email, tier, projectID string, isGcpTos *bool, updatedToken *model.TokenData) error
+	UpdateAccountTelemetryMetadata(email, tier, projectID string, isGcpTos *bool, original, updatedToken *model.TokenData) error
 	GetAccountTosState(email string) (bool, string, string, error)
 	SetAccountTosState(email, source, reason string) error
 	ClearAccountTosState(email string) error
@@ -84,11 +91,11 @@ func (s *StoreAccountSource) GetTokenData(email string) (*model.TokenData, error
 	return s.store.GetAccount(email)
 }
 
-func (s *StoreAccountSource) UpdateAccountTelemetryMetadata(email, tier, projectID string, isGcpTos *bool, updatedToken *model.TokenData) error {
+func (s *StoreAccountSource) UpdateAccountTelemetryMetadata(email, tier, projectID string, isGcpTos *bool, original, updatedToken *model.TokenData) error {
 	if s == nil || s.store == nil {
 		return nil
 	}
-	return s.store.UpdateAccountTelemetryMetadata(email, tier, projectID, isGcpTos, updatedToken)
+	return s.store.UpdateAccountTelemetryMetadata(email, tier, projectID, isGcpTos, original, updatedToken)
 }
 
 func (s *StoreAccountSource) GetAccountTosState(email string) (bool, string, string, error) {
@@ -114,10 +121,18 @@ func (s *StoreAccountSource) ClearAccountTosState(email string) error {
 
 // TelemetryPool coordinates concurrent quota polling across all stored Antigravity accounts.
 type TelemetryPool struct {
+	pollMu            sync.Mutex
+	pending           map[string]*accountPoll
 	client            QuotaClientInterface
 	cache             *QuotaCache
 	source            AccountSource
 	localQuotaFetcher func(context.Context, string) (*AccountQuotaData, error)
+}
+
+type accountPoll struct {
+	info   AccountTokenInfo
+	done   chan struct{}
+	result *AccountQuotaData
 }
 
 // NewTelemetryPool constructs a TelemetryPool.
@@ -188,15 +203,39 @@ func (p *TelemetryPool) reconcileTosState(email string, data *AccountQuotaData) 
 	}
 }
 
-func (p *TelemetryPool) persistTelemetryMetadata(email string, data *AccountQuotaData, updatedToken *model.TokenData) {
-	if p == nil || p.source == nil || data == nil {
-		return
+// Share overlapping polls only for the same login. A re-login can start immediately.
+func (p *TelemetryPool) pollAccountInfo(ctx context.Context, info AccountTokenInfo) *AccountQuotaData {
+	email := strings.ToLower(strings.TrimSpace(info.Email))
+	p.pollMu.Lock()
+	if active := p.pending[email]; active != nil && active.info.Status == info.Status &&
+		active.info.RefreshToken == info.RefreshToken && active.info.TokenData.SameSession(info.TokenData) {
+		p.pollMu.Unlock()
+		select {
+		case <-active.done:
+			return cloneAccountQuotaData(active.result)
+		case <-ctx.Done():
+			return nil
+		}
 	}
-	isGcp := data.IsGcpTos
-	_ = p.source.UpdateAccountTelemetryMetadata(email, data.Tier, data.ProjectID, &isGcp, updatedToken)
+	if p.pending == nil {
+		p.pending = make(map[string]*accountPoll)
+	}
+	call := &accountPoll{info: info, done: make(chan struct{})}
+	p.pending[email] = call
+	p.pollMu.Unlock()
+	defer func() {
+		p.pollMu.Lock()
+		if p.pending[email] == call {
+			delete(p.pending, email)
+		}
+		close(call.done)
+		p.pollMu.Unlock()
+	}()
+	call.result = p.pollSnapshot(ctx, info)
+	return cloneAccountQuotaData(call.result)
 }
 
-func (p *TelemetryPool) pollAccountInfo(ctx context.Context, info AccountTokenInfo) *AccountQuotaData {
+func (p *TelemetryPool) pollSnapshot(ctx context.Context, info AccountTokenInfo) *AccountQuotaData {
 	email := strings.ToLower(strings.TrimSpace(info.Email))
 	if strings.EqualFold(strings.TrimSpace(info.Status), store.AccountStatusOff) {
 		data := &AccountQuotaData{
@@ -204,11 +243,7 @@ func (p *TelemetryPool) pollAccountInfo(ctx context.Context, info AccountTokenIn
 			Status:      QuotaStatusDisabled,
 			LastUpdated: time.Now().UTC(),
 		}
-		if prev, ok := p.cache.Get(email); ok {
-			data = PreserveFailedQuotaSummary(prev, data)
-			data.Status = QuotaStatusDisabled
-		}
-		p.cache.Update(data)
+		data = p.cache.update(data)
 		return data
 	}
 
@@ -230,13 +265,29 @@ func (p *TelemetryPool) pollAccountInfo(ctx context.Context, info AccountTokenIn
 		}
 	}
 	if data != nil {
-		if prev, ok := p.cache.Get(email); ok && (data.QuotaSummaryStale || err != nil) && !isOAuthRequiredQuota(data) {
-			data = PreserveFailedQuotaSummary(prev, data)
+		if updatedToken.SameSession(info.TokenData) {
+			updatedToken = nil
+		}
+		var isGcp *bool
+		if err == nil {
+			isGcp = &data.IsGcpTos
+		}
+		saveErr := p.source.UpdateAccountTelemetryMetadata(email, data.Tier, data.ProjectID, isGcp, info.TokenData, updatedToken)
+		if errors.Is(saveErr, store.ErrSessionChanged) {
+			// A newer login owns the cache and TOS state too.
+			current, _ := p.cache.Get(email)
+			return current
+		}
+		if saveErr != nil {
+			data.Status = QuotaStatusError
+			data.ErrorMessage = saveErr.Error()
+		}
+		if err != nil && !isPermanentAuthFailureForCache(data) {
+			data.QuotaSummaryStale = true
 		}
 		p.HydrateTosStateFromStore(email, data)
 		p.reconcileTosState(email, data)
-		p.persistTelemetryMetadata(email, data, updatedToken)
-		p.cache.Update(data)
+		data = p.cache.update(data)
 	}
 	return data
 }
@@ -254,7 +305,7 @@ func (p *TelemetryPool) PollAccount(ctx context.Context, email string) (*Account
 		if rerr != nil {
 			return nil, rerr
 		}
-		return p.pollAccountInfo(ctx, AccountTokenInfo{Email: email, RefreshToken: rt, Status: status}), nil
+		return p.pollAndSave(ctx, AccountTokenInfo{Email: email, RefreshToken: rt, Status: status})
 	}
 	info := AccountTokenInfo{
 		Email:     email,
@@ -264,17 +315,46 @@ func (p *TelemetryPool) PollAccount(ctx context.Context, email string) (*Account
 	if tok != nil {
 		info.RefreshToken = tok.RefreshToken
 	}
-	return p.pollAccountInfo(ctx, info), nil
+	return p.pollAndSave(ctx, info)
+}
+
+func (p *TelemetryPool) pollAndSave(ctx context.Context, info AccountTokenInfo) (*AccountQuotaData, error) {
+	ctx, cancel := context.WithTimeout(ctx, AccountTimeout)
+	defer cancel()
+	data := p.pollAccountInfo(ctx, info)
+	return data, errors.Join(ctx.Err(), p.cache.SaveToDisk())
 }
 
 // PollActiveToken polls quota directly using a live TokenData (without requiring a stored account).
 func (p *TelemetryPool) PollActiveToken(ctx context.Context, email string, token *model.TokenData) (*AccountQuotaData, error) {
-	if p == nil || p.client == nil || token == nil {
+	if p == nil || p.client == nil {
 		return nil, nil
 	}
+	email = strings.ToLower(strings.TrimSpace(email))
+	if token == nil {
+		return p.PollAccount(ctx, email)
+	}
+	if token.Email != "" && !strings.EqualFold(strings.TrimSpace(token.Email), email) {
+		return nil, errors.New("active token email mismatch")
+	}
+	if p.source != nil {
+		status, err := p.source.GetAccountStatus(email)
+		if err == nil && strings.EqualFold(status, store.AccountStatusOff) {
+			return p.PollAccount(ctx, email)
+		}
+		if stored, err := p.source.GetTokenData(email); err == nil && stored.SameSession(token) {
+			return p.pollAndSave(ctx, AccountTokenInfo{Email: email, TokenData: token, RefreshToken: token.RefreshToken, Status: status})
+		}
+	}
+	ctx, cancel := context.WithTimeout(ctx, AccountTimeout)
+	defer cancel()
 	data, _, err := p.client.RetrieveUserQuotaWithToken(ctx, email, token)
 	if data != nil && p.cache != nil {
-		p.cache.Update(data)
+		if err != nil && !isPermanentAuthFailureForCache(data) {
+			data.QuotaSummaryStale = true
+		}
+		data = p.cache.update(data)
+		err = errors.Join(err, p.cache.SaveToDisk())
 	}
 	return data, err
 }
@@ -284,14 +364,19 @@ func (p *TelemetryPool) PollAll(ctx context.Context) ([]*AccountQuotaData, error
 	if p == nil || p.source == nil {
 		return nil, nil
 	}
+	ctx, cancel := context.WithTimeout(ctx, BatchTimeout)
+	defer cancel()
 	accounts, err := p.source.ListAccounts()
 	if err != nil {
 		return nil, err
 	}
 	results := make([]*AccountQuotaData, len(accounts))
-	sem := make(chan struct{}, 6)
+	sem := make(chan struct{}, maxParallelAccounts)
 	var wg sync.WaitGroup
 	for i, acc := range accounts {
+		if strings.EqualFold(strings.TrimSpace(acc.Status), store.AccountStatusOff) {
+			continue
+		}
 		wg.Add(1)
 		go func(idx int, info AccountTokenInfo) {
 			defer wg.Done()
@@ -301,14 +386,14 @@ func (p *TelemetryPool) PollAll(ctx context.Context) ([]*AccountQuotaData, error
 			case <-ctx.Done():
 				return
 			}
-			results[idx] = p.pollAccountInfo(ctx, info)
+			accountCtx, cancel := context.WithTimeout(ctx, AccountTimeout)
+			defer cancel()
+			results[idx] = p.pollAccountInfo(accountCtx, info)
 		}(i, acc)
 	}
 	wg.Wait()
 
-	if p.cache != nil {
-		_ = p.cache.SaveToDisk()
-	}
+	saveErr := p.cache.SaveToDisk()
 
 	filtered := make([]*AccountQuotaData, 0, len(results))
 	for _, r := range results {
@@ -316,5 +401,5 @@ func (p *TelemetryPool) PollAll(ctx context.Context) ([]*AccountQuotaData, error
 			filtered = append(filtered, r)
 		}
 	}
-	return filtered, nil
+	return filtered, errors.Join(ctx.Err(), saveErr)
 }

@@ -16,6 +16,7 @@ type QuotaCacheSnapshot struct {
 // QuotaCache maintains an in-memory and on-disk cache of AccountQuotaData per email.
 type QuotaCache struct {
 	filePath string
+	saveMu   sync.Mutex
 	mu       sync.RWMutex
 	matrix   map[string]*AccountQuotaData
 }
@@ -95,7 +96,7 @@ func isPermanentAuthFailureForCache(data *AccountQuotaData) bool {
 	if data == nil {
 		return false
 	}
-	if data.TosBlocked || data.IsForbidden {
+	if data.TosBlocked || data.IsForbidden || data.ValidationURL != "" || isOAuthRequiredQuota(data) {
 		return true
 	}
 	if data.Status == QuotaStatusUnauthorized || data.Status == QuotaStatusForbidden || data.Status == QuotaStatusTosBlocked {
@@ -115,8 +116,22 @@ func PreserveFailedQuotaSummary(prev, next *AccountQuotaData) *AccountQuotaData 
 	if prev == nil || isPermanentAuthFailureForCache(next) {
 		return next
 	}
+	oldTier, newTier := NormalizeTier(prev.Tier), NormalizeTier(next.Tier)
+	if oldTier != "" && oldTier != "--" && newTier != "" && newTier != "--" && oldTier != newTier {
+		return next
+	}
+	if next.ProjectID != "" && prev.ProjectID != "" && next.ProjectID != prev.ProjectID {
+		return next
+	}
 	merged := cloneAccountQuotaData(next)
 	if len(merged.RawBuckets) == 0 && len(prev.RawBuckets) > 0 {
+		merged.QuotaLevel, merged.ResetTime = prev.QuotaLevel, prev.ResetTime
+		if prev.Claude.ModelID != "" {
+			merged.Claude = prev.Claude
+		}
+		if prev.Gemini.ModelID != "" {
+			merged.Gemini = prev.Gemini
+		}
 		merged.RawBuckets = append([]ModelQuotaBucket(nil), prev.RawBuckets...)
 	}
 	if merged.Claude.ModelID == "" && prev.Claude.ModelID != "" {
@@ -126,7 +141,7 @@ func PreserveFailedQuotaSummary(prev, next *AccountQuotaData) *AccountQuotaData 
 		merged.Gemini = prev.Gemini
 	}
 	if len(merged.Models) == 0 && len(prev.Models) > 0 {
-		merged.Models = append([]ModelQuotaItem(nil), prev.Models...)
+		merged.Models = cloneAccountQuotaData(&AccountQuotaData{Models: prev.Models}).Models
 	}
 	if len(merged.ExtensionBuckets) == 0 && len(prev.ExtensionBuckets) > 0 {
 		merged.ExtensionBuckets = sanitizeExtensionBuckets(prev.ExtensionBuckets)
@@ -167,19 +182,28 @@ func (c *QuotaCache) Get(email string) (*AccountQuotaData, bool) {
 
 // Update stores a defensive clone of data in the cache.
 func (c *QuotaCache) Update(data *AccountQuotaData) {
+	c.update(data)
+}
+
+// update returns the snapshot from this poll, even if another poll completes immediately.
+func (c *QuotaCache) update(data *AccountQuotaData) *AccountQuotaData {
 	if c == nil || data == nil {
-		return
+		return data
 	}
 	key := strings.ToLower(strings.TrimSpace(data.Email))
 	if key == "" {
-		return
+		return data
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.matrix == nil {
 		c.matrix = make(map[string]*AccountQuotaData)
 	}
+	if data.QuotaSummaryStale || data.Status == QuotaStatusError || data.Status == QuotaStatusDisabled {
+		data = PreserveFailedQuotaSummary(c.matrix[key], data)
+	}
 	c.matrix[key] = cloneAccountQuotaData(data)
+	return data
 }
 
 // Delete removes email from the cache.

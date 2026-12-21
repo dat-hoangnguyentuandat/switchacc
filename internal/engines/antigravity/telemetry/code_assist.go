@@ -298,23 +298,6 @@ func (c *QuotaClient) FetchProjectMetadataWithContext(ctx context.Context, acces
 		return nil, err
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		// If daily endpoint returned 403/404, retry once on prod Cloud Code endpoint for paidTier/PRO detection.
-		if (resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusNotFound) &&
-			strings.HasPrefix(endpoint, DefaultDailyCloudCodeBaseURL) {
-			prodEndpoint := DefaultProdCloudCodeBaseURL + pathLoadCodeAssist
-			if req2, rerr2 := http.NewRequestWithContext(ctx, http.MethodPost, prodEndpoint, bytes.NewReader(bodyBytes)); rerr2 == nil {
-				c.applyCloudCodeHeaders(req2, accessToken, c.LoadCodeAssistUserAgent(), ccCtx)
-				if resp2, derr2 := c.httpClient.Do(req2); derr2 == nil {
-					body2, _ := io.ReadAll(io.LimitReader(resp2.Body, 2*1024*1024))
-					_ = resp2.Body.Close()
-					if resp2.StatusCode >= 200 && resp2.StatusCode < 300 {
-						if meta2, _, perr2 := parseCodeAssistResponse(body2); perr2 == nil && meta2 != nil {
-							return meta2, nil
-						}
-					}
-				}
-			}
-		}
 		qErr := ParseGoogleAPIErrorWithEmail(resp.StatusCode, respBody, email)
 		return &ProjectMetadataResult{
 			QuotaError:    qErr,

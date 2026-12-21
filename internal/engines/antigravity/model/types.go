@@ -274,6 +274,15 @@ func (t *TokenData) UpdateCloudCodeContext(projectID string, isGcpTos *bool) boo
 	return changed
 }
 
+// SameSession compares the credential snapshot, excluding quota and project metadata.
+func (t *TokenData) SameSession(other *TokenData) bool {
+	if t == nil || other == nil {
+		return t == other
+	}
+	return t.Unified == other.Unified && t.AccessToken == other.AccessToken &&
+		t.RefreshToken == other.RefreshToken && t.IDToken == other.IDToken && t.Expiry.Equal(other.Expiry)
+}
+
 // IsValid reports whether at least one of access_token or refresh_token is non-empty.
 func (t *TokenData) IsValid() bool {
 	if t == nil {

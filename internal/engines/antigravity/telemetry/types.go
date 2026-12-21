@@ -49,6 +49,8 @@ type ModelQuotaBucket struct {
 	RemainingAmount    int64     `json:"remaining_amount,omitempty"`
 	ResetTime          time.Time `json:"reset_time"`
 	TokenType          string    `json:"token_type,omitempty"`
+	FiveHourKnown      bool      `json:"five_hour_known,omitempty"`
+	WeeklyKnown        bool      `json:"weekly_known,omitempty"`
 	FiveHourFraction   float64   `json:"five_hour_fraction"`
 	WeeklyFraction     float64   `json:"weekly_fraction"`
 	FiveHourReset      time.Time `json:"five_hour_reset,omitempty"`
@@ -59,7 +61,15 @@ type ModelQuotaBucket struct {
 	Proto3ZeroInferred bool      `json:"proto3_zero_inferred,omitempty"`
 }
 
-// UnmarshalJSON decodes ModelQuotaBucket and backfills FiveHourFraction/WeeklyFraction if missing.
+// Presence is independent of the value: a reported zero is a real limit.
+func (b ModelQuotaBucket) HasFiveHour() bool {
+	return b.FiveHourKnown || !b.FiveHourReset.IsZero() || b.FiveHourFraction > 0 || b.FiveHourDisabled
+}
+func (b ModelQuotaBucket) HasWeekly() bool {
+	return b.WeeklyKnown || !b.WeeklyReset.IsZero() || b.WeeklyFraction > 0 || b.WeeklyDisabled
+}
+
+// UnmarshalJSON decodes a cached quota bucket.
 func (b *ModelQuotaBucket) UnmarshalJSON(data []byte) error {
 	type Alias ModelQuotaBucket
 	var aux Alias
@@ -129,6 +139,7 @@ type AccountQuotaData struct {
 	TosBlocked        bool                        `json:"tos_blocked,omitempty"`
 	TosBlockSource    string                      `json:"tos_block_source,omitempty"`
 	TosReason         string                      `json:"tos_reason,omitempty"`
+	QuotaLevel        string                      `json:"quota_level,omitempty"`
 	QuotaSummaryStale bool                        `json:"quota_summary_stale,omitempty"`
 	QuotaSummaryError string                      `json:"quota_summary_error,omitempty"`
 	ResetTime         time.Time                   `json:"reset_time"`

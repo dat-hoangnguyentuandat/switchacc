@@ -12,11 +12,13 @@ import (
 
 // UpdateAccountTier updates the tier field for an existing stored account.
 func (s *AccountStore) UpdateAccountTier(email, tier string) error {
-	return s.UpdateAccountTelemetryMetadata(email, tier, "", nil, nil)
+	return s.UpdateAccountTelemetryMetadata(email, tier, "", nil, nil, nil)
 }
 
+var ErrSessionChanged = errors.New("stored account session changed during refresh")
+
 // UpdateAccountTelemetryMetadata updates tier, Cloud Code project/TOS metadata, and optionally TokenData.
-func (s *AccountStore) UpdateAccountTelemetryMetadata(email, tier, projectID string, isGcpTos *bool, updatedToken *model.TokenData) error {
+func (s *AccountStore) UpdateAccountTelemetryMetadata(email, tier, projectID string, isGcpTos *bool, original, updatedToken *model.TokenData) error {
 	email = strings.TrimSpace(strings.ToLower(email))
 	if email == "" {
 		return fmt.Errorf("email cannot be empty")
@@ -32,6 +34,9 @@ func (s *AccountStore) UpdateAccountTelemetryMetadata(email, tier, projectID str
 	raw, err := os.ReadFile(targetPath)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
+			if original != nil {
+				return ErrSessionChanged
+			}
 			return nil
 		}
 		return fmt.Errorf("failed to read account file: %w", err)
@@ -41,6 +46,10 @@ func (s *AccountStore) UpdateAccountTelemetryMetadata(email, tier, projectID str
 		return fmt.Errorf("failed to decode account file: %w", err)
 	}
 
+	// Compare under the file lock. A late response must never replace a newer login.
+	if (original != nil || updatedToken != nil) && !env.TokenData.SameSession(original) {
+		return ErrSessionChanged
+	}
 	changed := false
 	cleanTier := strings.TrimSpace(tier)
 	if cleanTier != "" && cleanTier != env.Tier {
@@ -57,7 +66,7 @@ func (s *AccountStore) UpdateAccountTelemetryMetadata(email, tier, projectID str
 		env.IsGcpTos = &v
 		changed = true
 	}
-	if updatedToken != nil && updatedToken.IsValid() {
+	if updatedToken != nil && updatedToken.IsValid() && !updatedToken.SameSession(original) {
 		env.TokenData = updatedToken
 		changed = true
 	} else if env.TokenData != nil {

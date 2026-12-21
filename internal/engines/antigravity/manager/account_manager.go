@@ -119,6 +119,9 @@ func ensureCLIContinuationDefaults(svc *continuation.Service) *continuation.Serv
 	if svc == nil {
 		svc = continuation.NewService()
 	}
+	if svc.OutputDir == "" || svc.OutputDir == continuation.GetDefaultHistoryDir() {
+		svc.OutputDir = filepath.Join(continuation.GetDefaultHistoryDir(), "cli")
+	}
 	cliDir := paths.AntigravityCLIDataDir()
 	if strings.TrimSpace(svc.ConversationsDir) == "" && cliDir != "" {
 		svc.ConversationsDir = filepath.Join(cliDir, "conversations")

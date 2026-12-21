@@ -170,43 +170,20 @@ func ReadTokenCandidates() ([]TokenCandidate, error) {
 		readFn  func() (*model.TokenData, error)
 	}
 
-	var specs []slotSpec
+	// Each source has its own selector. Inactive slots may still contain an old login.
+	keyring := slotSpec{TokenSourceKeyring, false, func() (*model.TokenData, error) { return h.readTarget(h.target) }}
 	if IsUnifiedKeyringFlagActive() {
-		specs = append(specs,
-			slotSpec{source: TokenSourceUnifiedKeyring, unified: true, readFn: func() (*model.TokenData, error) { return h.readTarget(h.unifiedTarget) }},
-			slotSpec{source: TokenSourceKeyring, unified: false, readFn: func() (*model.TokenData, error) { return h.readTarget(h.target) }},
-		)
-	} else {
-		specs = append(specs,
-			slotSpec{source: TokenSourceKeyring, unified: false, readFn: func() (*model.TokenData, error) { return h.readTarget(h.target) }},
-			slotSpec{source: TokenSourceUnifiedKeyring, unified: true, readFn: func() (*model.TokenData, error) { return h.readTarget(h.unifiedTarget) }},
-		)
+		keyring = slotSpec{TokenSourceUnifiedKeyring, true, func() (*model.TokenData, error) { return h.readTarget(h.unifiedTarget) }}
 	}
-
+	file := slotSpec{TokenSourceFileFallback, false, ReadFileFallbackToken}
 	if IsUnifiedFileFallbackFlagActive() {
-		specs = append(specs,
-			slotSpec{source: TokenSourceUnifiedFileFallback, unified: true, readFn: ReadUnifiedFileFallbackToken},
-			slotSpec{source: TokenSourceFileFallback, unified: false, readFn: ReadFileFallbackToken},
-		)
-	} else {
-		specs = append(specs,
-			slotSpec{source: TokenSourceFileFallback, unified: false, readFn: ReadFileFallbackToken},
-			slotSpec{source: TokenSourceUnifiedFileFallback, unified: true, readFn: ReadUnifiedFileFallbackToken},
-		)
+		file = slotSpec{TokenSourceUnifiedFileFallback, true, ReadUnifiedFileFallbackToken}
 	}
-
+	cli := slotSpec{TokenSourceCLIFileFallback, false, ReadCLIFileFallbackToken}
 	if IsUnifiedCLIFallbackFlagActive() {
-		specs = append(specs,
-			slotSpec{source: TokenSourceUnifiedCLIFileFallback, unified: true, readFn: ReadUnifiedCLIFileFallbackToken},
-			slotSpec{source: TokenSourceCLIFileFallback, unified: false, readFn: ReadCLIFileFallbackToken},
-		)
-	} else {
-		specs = append(specs,
-			slotSpec{source: TokenSourceCLIFileFallback, unified: false, readFn: ReadCLIFileFallbackToken},
-			slotSpec{source: TokenSourceUnifiedCLIFileFallback, unified: true, readFn: ReadUnifiedCLIFileFallbackToken},
-		)
+		cli = slotSpec{TokenSourceUnifiedCLIFileFallback, true, ReadUnifiedCLIFileFallbackToken}
 	}
-
+	specs := []slotSpec{keyring, file, cli}
 	candidates := make([]TokenCandidate, 0, len(specs))
 	var firstErr error
 	for _, spec := range specs {

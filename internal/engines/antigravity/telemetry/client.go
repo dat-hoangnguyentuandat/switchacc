@@ -150,9 +150,13 @@ func (c *QuotaClient) RetrieveUserQuotaWithToken(ctx context.Context, email stri
 
 	tokCopy := *token
 	if _, err := connector.EnsureFreshToken(ctx, c.refresher, &tokCopy); err != nil {
+		status := QuotaStatusError
+		if errors.Is(err, connector.ErrRefreshTokenRevoked) || errors.Is(err, connector.ErrNoRefreshToken) {
+			status = QuotaStatusUnauthorized
+		}
 		out := &AccountQuotaData{
 			Email:        strings.ToLower(strings.TrimSpace(email)),
-			Status:       QuotaStatusUnauthorized,
+			Status:       status,
 			ErrorMessage: err.Error(),
 			LastUpdated:  time.Now().UTC(),
 		}
@@ -174,7 +178,10 @@ func (c *QuotaClient) RetrieveUserQuotaWithToken(ctx context.Context, email stri
 	}
 
 	// 1. Fetch project metadata / tier via loadCodeAssist (+ onboardUser if needed)
-	if meta, merr := c.FetchProjectMetadataWithContext(ctx, tokCopy.AccessToken, email, ccCtx); meta != nil {
+	metaCtx, cancelMeta := context.WithTimeout(ctx, 15*time.Second)
+	meta, _ := c.FetchProjectMetadataWithContext(metaCtx, tokCopy.AccessToken, email, ccCtx)
+	cancelMeta()
+	if meta != nil {
 		if meta.Tier != "" {
 			out.Tier = meta.Tier
 		}
@@ -203,7 +210,6 @@ func (c *QuotaClient) RetrieveUserQuotaWithToken(ctx context.Context, email stri
 		}
 		isGcp := meta.IsGcpTos
 		tokCopy.UpdateCloudCodeContext(meta.ProjectID, &isGcp)
-		_ = merr
 	}
 
 	// 2. Fetch fetchAvailableModels
@@ -224,14 +230,20 @@ func (c *QuotaClient) RetrieveUserQuotaWithToken(ctx context.Context, email stri
 			resp, derr := c.httpClient.Do(req)
 			if derr == nil {
 				defer resp.Body.Close()
-				body, _ := io.ReadAll(io.LimitReader(resp.Body, 4*1024*1024))
-				if resp.StatusCode >= 200 && resp.StatusCode < 300 {
-					if buckets, items, perr := ParseQuotaSummaryWithBuckets(body); perr == nil {
+				body, readErr := io.ReadAll(io.LimitReader(resp.Body, 4*1024*1024))
+				if readErr != nil {
+					out.QuotaSummaryStale = true
+					out.QuotaSummaryError = readErr.Error()
+				} else if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+					if buckets, items, perr := ParseQuotaSummaryWithBuckets(body); perr == nil && len(buckets) > 0 {
 						out.RawBuckets = append(out.RawBuckets, buckets...)
 						out.Models = appendQuotaSummaryModels(out.Models, items)
 					} else {
 						out.QuotaSummaryStale = true
-						out.QuotaSummaryError = perr.Error()
+						out.QuotaSummaryError = "empty quota summary"
+						if perr != nil {
+							out.QuotaSummaryError = perr.Error()
+						}
 					}
 				} else {
 					qErr := ParseGoogleAPIErrorWithEmail(resp.StatusCode, body, email)
@@ -262,6 +274,9 @@ func (c *QuotaClient) RetrieveUserQuotaWithToken(ctx context.Context, email stri
 				out.QuotaSummaryStale = true
 				out.QuotaSummaryError = derr.Error()
 			}
+		} else {
+			out.QuotaSummaryStale = true
+			out.QuotaSummaryError = rerr.Error()
 		}
 	}
 

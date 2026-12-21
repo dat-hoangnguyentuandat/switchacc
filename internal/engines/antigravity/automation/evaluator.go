@@ -87,7 +87,7 @@ func (c *AutomationController) EvaluateProactiveTrigger(ctx context.Context) (*S
 		activeQuota, _ = c.cache.Get(activeEmail)
 	}
 	if activeQuota == nil && c.pool != nil {
-		activeQuota, _ = c.pool.PollAccount(ctx, activeEmail)
+		activeQuota, _ = c.pool.PollActiveToken(ctx, activeEmail, c.mgr.ActiveQuotaToken(activeEmail))
 	}
 	if activeQuota == nil {
 		return &SwitchDecision{ShouldSwitch: false, ActiveEmail: activeEmail, Reason: "no_telemetry"}, nil
@@ -103,6 +103,9 @@ func (c *AutomationController) EvaluateProactiveTrigger(ctx context.Context) (*S
 		}, nil
 	}
 
+	if activeQuota.QuotaSummaryStale || activeQuota.Status == telemetry.QuotaStatusDisabled || activeQuota.Status == telemetry.QuotaStatusError {
+		return &SwitchDecision{ActiveEmail: activeEmail, Reason: "no_fresh_telemetry"}, nil
+	}
 	eval := EvaluateAccountQuotaWithAlias(activeQuota, primary.ModelID, primary.Alias, primary.Label)
 	decision := &SwitchDecision{
 		ShouldSwitch:   eval.ShouldSwitch,

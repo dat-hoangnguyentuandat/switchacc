@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -111,11 +112,33 @@ func TestSwitchAccountA2HotSyncSucceedsWithoutKill(t *testing.T) {
 	mgr.continuation.DispatchFunc = func(ctx context.Context, client *connector.Client, threads []continuation.ActiveThread, prompt string) (*continuation.ContinuationSummary, error) {
 		return &continuation.ContinuationSummary{TotalThreads: 1, SuccessCount: 1, SuccessThreads: []string{"desk-1"}}, nil
 	}
+	var stopped, resumed atomic.Bool
+	mgr.cliReloader.CLIDataDir = t.TempDir()
+	mgr.cliReloader.ProcessLister = func() ([]proc.ProcessInfo, error) {
+		if stopped.Load() {
+			return nil, nil
+		}
+		return []proc.ProcessInfo{{PID: 12345, ExeName: "agy.exe", CommandLine: "agy.exe --conversation cli-1"}}, nil
+	}
+	mgr.cliReloader.ProcessKiller = func(context.Context, int, time.Duration) error { stopped.Store(true); return nil }
+	mgr.cliReloader.WorkingDirReader = func(int) string { return "" }
+	mgr.cliReloader.BinaryResolver = func() string { return "agy.exe" }
+	mgr.cliReloader.TerminalLauncher = func(_ context.Context, s clireloader.LaunchSpec) error {
+		if !strings.Contains(strings.Join(s.Args, " "), "--conversation cli-1 -i ") || resumed.Swap(true) {
+			t.Errorf("unexpected CLI resume: %v", s.Args)
+		}
+		return nil
+	}
+	cliPath := filepath.Join(t.TempDir(), "cli.json")
 	mgr.cliContinuation.CaptureFunc = func(req continuation.CaptureRequest) (string, []continuation.ActiveThread, error) {
-		return "", []continuation.ActiveThread{{ThreadID: "cli-1"}}, nil
+		if err := os.WriteFile(cliPath, []byte(`{"active_threads":[{"thread_id":"cli-1"}]}`), 0600); err != nil {
+			t.Fatal(err)
+		}
+		return cliPath, []continuation.ActiveThread{{ThreadID: "stale-in-memory"}}, nil
 	}
 	mgr.cliContinuation.DispatchFunc = func(ctx context.Context, client *connector.Client, threads []continuation.ActiveThread, prompt string) (*continuation.ContinuationSummary, error) {
-		return &continuation.ContinuationSummary{TotalThreads: 1, SuccessCount: 1, SuccessThreads: []string{"cli-1"}}, nil
+		t.Fatal("CLI work dispatched to desktop")
+		return nil, nil
 	}
 
 	res, err := mgr.SwitchAccountWithOptions(context.Background(), "target@example.com", SwitchOptions{
@@ -135,6 +158,9 @@ func TestSwitchAccountA2HotSyncSucceedsWithoutKill(t *testing.T) {
 	}
 	if res.ContinuationSummary == nil || res.ContinuationSummary.SuccessCount != 2 {
 		t.Fatalf("expected merged desktop+CLI continuation summary with SuccessCount=2, got %+v", res.ContinuationSummary)
+	}
+	if !resumed.Load() {
+		t.Fatal("CLI snapshot was not resumed")
 	}
 	if mgr.cliContinuation.LastSwitchAt().IsZero() {
 		t.Fatalf("expected cliContinuation.RecordSwitchCompleted to be called")
@@ -312,5 +338,74 @@ func TestSwitchAccountConsistencyFailureAbortsAndRelaunchesCLI(t *testing.T) {
 	}
 	if !cliRelaunched.Load() {
 		t.Fatalf("expected stopped CLI instances to be relaunched when consistency check fails")
+	}
+}
+
+type unavailableOAuth struct{ called bool }
+
+func (r *unavailableOAuth) RefreshToken(context.Context, string) (*connector.TokenRefreshResult, error) {
+	r.called = true
+	return nil, errors.New("temporary refresh failure")
+}
+
+func TestSwitchStoredGrantAfterRefreshError(t *testing.T) {
+	m, storagePath := newTestManager(t)
+	const email = "next@example.com"
+	old := &model.TokenData{Email: email, AccessToken: "expired", RefreshToken: "saved", Expiry: time.Now().Add(-time.Hour), Unified: true}
+	if err := m.store.SaveAccount(email, old); err != nil {
+		t.Fatal(err)
+	}
+	refresh := &unavailableOAuth{}
+	m.oauthRefresher = refresh
+	m.desktopRunningFn = func(context.Context) bool { return false }
+	m.wincredWriter = func(tok *model.TokenData) error {
+		name, _, _ := reloader.ReadAppStorageLastLoginInfo(storagePath)
+		if name != email || !refresh.called || !tok.SameSession(old) {
+			t.Fatal("storage must be synchronized before writing the original grant")
+		}
+		return nil
+	}
+	res, err := m.SwitchAccountWithOptions(context.Background(), email, SwitchOptions{TimelineDir: t.TempDir(), SkipContinuation: true})
+	if err != nil || !res.CredentialSwitched {
+		t.Fatalf("stored credential handoff failed: %v", err)
+	}
+	got, err := m.store.GetAccount(email)
+	if err != nil || !got.SameSession(old) {
+		t.Fatal("failed refresh modified saved grant")
+	}
+}
+
+func TestLogoutBeforeCaptureAndOnlyWithValidTarget(t *testing.T) {
+	m, _ := newTestManager(t)
+	const email = "next@example.com"
+	var loggedOut atomic.Bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/AuthLogout") {
+			loggedOut.Store(true)
+		}
+		fmt.Fprint(w, `{"email":"next@example.com","hasValidAuth":true}`)
+	}))
+	defer srv.Close()
+	port := srv.Listener.Addr().(*net.TCPAddr).Port
+	m.desktopRunningFn = func(context.Context) bool { return true }
+	m.reloader.ServerDiscoverer = func() (*connector.ServerInfo, error) { return &connector.ServerInfo{PID: 1234, Port: port}, nil }
+	m.reloader.WindowFocuser = func() error { return nil }
+	opts := SwitchOptions{TimelineDir: t.TempDir()}
+	if _, err := m.SwitchAccountWithOptions(context.Background(), email, opts); err == nil || loggedOut.Load() {
+		t.Fatal("logout with missing target")
+	}
+	if err := m.store.SaveAccount(email, &model.TokenData{Email: email, AccessToken: "valid", Expiry: time.Now().Add(time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+	captured := false
+	m.continuation.CaptureFunc = func(continuation.CaptureRequest) (string, []continuation.ActiveThread, error) {
+		captured = true
+		if !loggedOut.Load() {
+			t.Fatal("capture before logout")
+		}
+		return "", nil, nil
+	}
+	if _, err := m.SwitchAccountWithOptions(context.Background(), email, opts); err != nil || !captured {
+		t.Fatalf("switch failed: %v", err)
 	}
 }

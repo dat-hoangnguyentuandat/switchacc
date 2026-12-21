@@ -5,31 +5,33 @@ import (
 	"math"
 	"strings"
 	"time"
+
+	"switchacc/internal/engines/antigravity/model"
 )
 
 type rawQuotaBucket struct {
-	RemainingFraction       *float64        `json:"remainingFraction"`
-	RemainingFractionSnake  *float64        `json:"remaining_fraction"`
-	RemainingPercentage     *float64        `json:"remainingPercentage"`
-	RemainingPercentageSnk  *float64        `json:"remaining_percentage"`
-	RemainingAmount         *int64          `json:"remainingAmount"`
-	RemainingAmountSnake    *int64          `json:"remaining_amount"`
-	FiveHourFraction        *float64        `json:"fiveHourFraction"`
-	FiveHourFractionSnake   *float64        `json:"five_hour_fraction"`
-	WeeklyFraction          *float64        `json:"weeklyFraction"`
-	WeeklyFractionSnake     *float64        `json:"weekly_fraction"`
-	ResetTime               json.RawMessage `json:"resetTime"`
-	ResetTimeSnake          json.RawMessage `json:"reset_time"`
-	Window                  string          `json:"window"`
-	TokenType               string          `json:"tokenType"`
-	TokenTypeSnake          string          `json:"token_type"`
-	BucketID                string          `json:"bucketId"`
-	BucketName              string          `json:"bucketName"`
-	BucketNameSnake         string          `json:"bucket_name"`
-	ModelID                 string          `json:"modelId"`
-	ModelIDSnake            string          `json:"model_id"`
-	Label                   string          `json:"label"`
-	Disabled                *bool           `json:"disabled"`
+	RemainingFraction      *float64        `json:"remainingFraction"`
+	RemainingFractionSnake *float64        `json:"remaining_fraction"`
+	RemainingPercentage    *float64        `json:"remainingPercentage"`
+	RemainingPercentageSnk *float64        `json:"remaining_percentage"`
+	RemainingAmount        *int64          `json:"remainingAmount"`
+	RemainingAmountSnake   *int64          `json:"remaining_amount"`
+	FiveHourFraction       *float64        `json:"fiveHourFraction"`
+	FiveHourFractionSnake  *float64        `json:"five_hour_fraction"`
+	WeeklyFraction         *float64        `json:"weeklyFraction"`
+	WeeklyFractionSnake    *float64        `json:"weekly_fraction"`
+	ResetTime              json.RawMessage `json:"resetTime"`
+	ResetTimeSnake         json.RawMessage `json:"reset_time"`
+	Window                 string          `json:"window"`
+	TokenType              string          `json:"tokenType"`
+	TokenTypeSnake         string          `json:"token_type"`
+	BucketID               string          `json:"bucketId"`
+	BucketName             string          `json:"bucketName"`
+	BucketNameSnake        string          `json:"bucket_name"`
+	ModelID                string          `json:"modelId"`
+	ModelIDSnake           string          `json:"model_id"`
+	Label                  string          `json:"label"`
+	Disabled               *bool           `json:"disabled"`
 }
 
 type rawQuotaGroup struct {
@@ -135,6 +137,11 @@ func decodeSummaryBucket(rb rawQuotaBucket, groupDisplayName string) (ModelQuota
 		label = bucketID
 	}
 	window := firstNonEmptyString(rb.Window, rb.TokenType, rb.TokenTypeSnake)
+	if model.ResolveQuotaPool(bucketID, "", "", window) == model.QuotaPoolUnknown {
+		if family := model.ResolveQuotaPool(rb.ModelID, rb.ModelIDSnake, label, groupDisplayName); family != model.QuotaPoolUnknown {
+			bucketID = family + "-" + bucketID
+		}
+	}
 	disabled := rb.Disabled != nil && *rb.Disabled
 
 	var remainingAmount int64
@@ -154,12 +161,22 @@ func decodeSummaryBucket(rb rawQuotaBucket, groupDisplayName string) (ModelQuota
 		Proto3ZeroInferred: inferredZero,
 	}
 	if fiveHourFrac != nil {
+		b.FiveHourKnown = true
 		b.FiveHourFraction = *fiveHourFrac
 	}
 	if weeklyFrac != nil {
+		b.WeeklyKnown = true
 		b.WeeklyFraction = *weeklyFrac
 	}
 
+	if disabled {
+		switch classifyBucketCycleWindow(b, time.Now()) {
+		case "5h":
+			b.FiveHourDisabled = true
+		case "weekly":
+			b.WeeklyDisabled = true
+		}
+	}
 	fCopy := frac
 	rtStr := ""
 	if !rt.IsZero() {

@@ -71,6 +71,9 @@ func (c *QuotaCache) SaveToDisk() error {
 	if c == nil {
 		return nil
 	}
+	// Serialize snapshot creation too, so an earlier poll cannot rename over a newer one.
+	c.saveMu.Lock()
+	defer c.saveMu.Unlock()
 	c.mu.RLock()
 	target := strings.TrimSpace(c.filePath)
 	snap := QuotaCacheSnapshot{

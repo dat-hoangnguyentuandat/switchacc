@@ -101,7 +101,7 @@ func (l *AutoTelemetryLoop) poll() {
 	}
 	defer l.isRefreshing.Store(false)
 
-	pollCtx, cancel := context.WithTimeout(l.ctx, 45*time.Second)
+	pollCtx, cancel := context.WithTimeout(l.ctx, BatchTimeout)
 	defer cancel()
 
 	results, err := l.pool.PollAll(pollCtx)

@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
+	"time"
 
 	"switchacc/internal/engines/antigravity/connector"
 	"switchacc/internal/engines/antigravity/model"
@@ -167,17 +168,25 @@ func (m *AccountManager) enrichCredentialCandidates(ctx context.Context, cands [
 
 func selectMatchingCredential(cands []wincred.TokenCandidate, targetEmail string) (*wincred.TokenCandidate, bool) {
 	want := normalizeIdentity(targetEmail)
-	if len(cands) == 0 {
-		return nil, false
-	}
-	if want != "" {
-		for i := range cands {
-			if credentialEmail(cands[i].Token) == want {
-				return &cands[i], true
-			}
+	var best *wincred.TokenCandidate
+	for i := range cands {
+		tok := cands[i].Token
+		if want == "" || !tok.IsValid() || credentialEmail(tok) != want {
+			continue
+		}
+		if tok.IDTokenEmail != "" && normalizeIdentity(tok.IDTokenEmail) != want {
+			continue
+		}
+		// A copied email field must not hide a conflicting identity in the ID token.
+		if embedded := credentialEmail(&model.TokenData{IDToken: tok.IDToken}); embedded != "" && embedded != want {
+			continue
+		}
+		if best == nil || (best.Token.RefreshToken == "" && tok.RefreshToken != "") ||
+			((best.Token.RefreshToken == "") == (tok.RefreshToken == "") && tok.Expiry.After(best.Token.Expiry)) {
+			best = &cands[i]
 		}
 	}
-	return &cands[0], true
+	return best, best != nil
 }
 
 func (m *AccountManager) readCredentialCandidates() ([]wincred.TokenCandidate, error) {
@@ -259,13 +268,6 @@ func (m *AccountManager) captureSessionWithCandidates(ctx context.Context, email
 	if m.store == nil {
 		return false, nil
 	}
-	// Never overwrite a stored non-unified OAuth token with a unified CLI token;
-	// unified CLI tokens cannot query personal tier/quota on loadCodeAssist.
-	if tok.Unified {
-		if existing, gerr := m.store.GetAccount(norm); gerr == nil && existing != nil && existing.IsValid() && !existing.Unified {
-			return false, nil
-		}
-	}
 	changed, serr := m.store.SaveAccountIfChanged(norm, tok)
 	if serr != nil {
 		return false, serr
@@ -301,4 +303,19 @@ func (m *AccountManager) captureSessionInternal(ctx context.Context) (string, bo
 	}
 	captured, err := m.captureSessionWithCandidates(ctx, active, cands)
 	return active, captured, err
+}
+
+// ActiveQuotaToken returns a matching live session only when polling can use it
+// without rotating credentials owned by another process.
+func (m *AccountManager) ActiveQuotaToken(email string) *model.TokenData {
+	candidates, err := m.readCredentialCandidates()
+	if err != nil {
+		return nil
+	}
+	cand, ok := selectMatchingCredential(candidates, email)
+	if !ok || cand.Token.NeedsRefresh(time.Now()) {
+		return nil
+	}
+	token := *cand.Token
+	return &token
 }

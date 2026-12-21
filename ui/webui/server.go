@@ -302,7 +302,6 @@ func (b *Backend) initEngines() {
 				b.agOverview = ov
 				b.mu.Unlock()
 			}
-			_, _ = pool.PollAll(b.ctx)
 		}()
 	} else {
 		b.appendAppLog("ERROR", "Antigravity init error: "+err.Error())
@@ -618,6 +617,18 @@ func formatCountdown(resetAt time.Time) string {
 	return fmt.Sprintf("%dm", mins)
 }
 
+func antigravityQuotaWindows(family string, b agtel.ModelQuotaBucket) (QuotaBucketDTO, QuotaBucketDTO) {
+	return QuotaBucketDTO{
+			Key: family + ":5h", Label: "5h",
+			Percentage: pctPtr(b.FiveHourFraction, b.HasFiveHour() && !b.FiveHourDisabled && !b.Disabled),
+			ResetText:  formatCountdown(b.FiveHourReset),
+		}, QuotaBucketDTO{
+			Key: family + ":weekly", Label: "Tuần",
+			Percentage: pctPtr(b.WeeklyFraction, b.HasWeekly() && !b.WeeklyDisabled && !b.Disabled),
+			ResetText:  formatCountdown(b.WeeklyReset),
+		}
+}
+
 func pctPtr(f float64, valid bool) *float64 {
 	if !valid {
 		return nil
@@ -778,11 +789,26 @@ func (b *Backend) handleGetState(w http.ResponseWriter, _ *http.Request) {
 						dto.WarningTitle = "Vi phạm TOS"
 						dto.WarningDetail = firstNonEmpty(q.TosReason, rawErr, "Mã lỗi: TOS_VIOLATION\nTài khoản bị hạn chế theo điều khoản dịch vụ của Google.")
 						dto.Error = "Tài khoản bị hạn chế theo điều khoản dịch vụ (TOS_VIOLATION)."
-					case strings.EqualFold(string(q.Status), "unauthorized") || (q.QuotaError != nil && q.QuotaError.Code == 401) || strings.Contains(lowErr, "invalid_grant") || strings.Contains(lowErr, "revoked"):
+					case strings.Contains(lowErr, "invalid_grant"):
 						dto.WarningKind = "auth_invalid"
 						dto.WarningTitle = "Lỗi xác thực"
-						dto.WarningDetail = firstNonEmpty(rawErr, "Mã lỗi: invalid_grant (HTTP 401)\nPhiên OAuth đã hết hạn hoặc bị thu hồi. Vui lòng xác thực lại.")
-						dto.Error = "Phiên OAuth đã hết hạn hoặc bị thu hồi (invalid_grant)."
+						dto.WarningDetail = rawErr
+						dto.Error = "Google từ chối phiên OAuth (invalid_grant). Vui lòng xác thực lại."
+					case strings.Contains(lowErr, "unauthorized_client") || strings.Contains(lowErr, "invalid_client"):
+						dto.WarningKind = "oauth_client"
+						dto.WarningTitle = "Lỗi OAuth client"
+						dto.WarningDetail = rawErr
+						dto.Error = "Google từ chối OAuth client. Kiểm tra cấu hình ứng dụng."
+					case strings.Contains(lowErr, "invalid_scope") || strings.Contains(lowErr, "unified oauth scope refused"):
+						dto.WarningKind = "oauth_scope"
+						dto.WarningTitle = "Lỗi quyền OAuth"
+						dto.WarningDetail = rawErr
+						dto.Error = "Google từ chối phạm vi quyền OAuth. Xem chi tiết để kiểm tra quyền đã cấp."
+					case strings.EqualFold(string(q.Status), "unauthorized") || (q.QuotaError != nil && q.QuotaError.Code == 401):
+						dto.WarningKind = "auth_invalid"
+						dto.WarningTitle = "Lỗi xác thực"
+						dto.WarningDetail = firstNonEmpty(rawErr, "Không thể xác thực yêu cầu.")
+						dto.Error = "Không thể xác thực yêu cầu. Vui lòng kiểm tra chi tiết."
 					case strings.Contains(lowErr, "not available in your location") || strings.Contains(lowErr, "region_ineligible"):
 						dto.WarningKind = "region_ineligible"
 						dto.WarningTitle = "Giới hạn khu vực"
@@ -820,49 +846,8 @@ func (b *Backend) handleGetState(w http.ResponseWriter, _ *http.Request) {
 						dto.Credits = q.Credits[0].CreditAmount
 					}
 
-					hasGem := q.Gemini.FiveHourFraction > 0 || q.Gemini.WeeklyFraction > 0 || !q.Gemini.FiveHourReset.IsZero() || !q.Gemini.ResetTime.IsZero() || q.Gemini.RemainingFraction > 0
-					gem5 := q.Gemini.FiveHourFraction
-					if gem5 == 0 && q.Gemini.RemainingFraction > 0 {
-						gem5 = q.Gemini.RemainingFraction
-					}
-					gemW := q.Gemini.WeeklyFraction
-					if gemW == 0 && q.Gemini.RemainingFraction > 0 {
-						gemW = q.Gemini.RemainingFraction
-					}
-					dto.Gemini5h = QuotaBucketDTO{
-						Key:        "gemini:5h",
-						Label:      "5h",
-						Percentage: pctPtr(gem5, hasGem && !q.Gemini.FiveHourDisabled),
-						ResetText:  formatCountdown(q.Gemini.FiveHourReset),
-					}
-					dto.GeminiWeekly = QuotaBucketDTO{
-						Key:        "gemini:weekly",
-						Label:      "Tuần",
-						Percentage: pctPtr(gemW, hasGem && !q.Gemini.WeeklyDisabled),
-						ResetText:  formatCountdown(q.Gemini.WeeklyReset),
-					}
-
-					hasCl := q.Claude.FiveHourFraction > 0 || q.Claude.WeeklyFraction > 0 || !q.Claude.FiveHourReset.IsZero() || !q.Claude.ResetTime.IsZero() || q.Claude.RemainingFraction > 0
-					cl5 := q.Claude.FiveHourFraction
-					if cl5 == 0 && q.Claude.RemainingFraction > 0 {
-						cl5 = q.Claude.RemainingFraction
-					}
-					clW := q.Claude.WeeklyFraction
-					if clW == 0 && q.Claude.RemainingFraction > 0 {
-						clW = q.Claude.RemainingFraction
-					}
-					dto.Claude5h = QuotaBucketDTO{
-						Key:        "claude:5h",
-						Label:      "5h",
-						Percentage: pctPtr(cl5, hasCl && !q.Claude.FiveHourDisabled),
-						ResetText:  formatCountdown(q.Claude.FiveHourReset),
-					}
-					dto.ClaudeWeekly = QuotaBucketDTO{
-						Key:        "claude:weekly",
-						Label:      "Tuần",
-						Percentage: pctPtr(clW, hasCl && !q.Claude.WeeklyDisabled),
-						ResetText:  formatCountdown(q.Claude.WeeklyReset),
-					}
+					dto.Gemini5h, dto.GeminiWeekly = antigravityQuotaWindows("gemini", q.Gemini)
+					dto.Claude5h, dto.ClaudeWeekly = antigravityQuotaWindows("claude", q.Claude)
 				}
 				agItems = append(agItems, dto)
 			}
@@ -1059,7 +1044,7 @@ func (b *Backend) handleAGRefreshAll(w http.ResponseWriter, _ *http.Request) {
 		http.Error(w, "Antigravity telemetry pool chưa sẵn sàng", http.StatusServiceUnavailable)
 		return
 	}
-	ctx, cancel := context.WithTimeout(b.ctx, 45*time.Second)
+	ctx, cancel := context.WithTimeout(b.ctx, agtel.BatchTimeout)
 	defer cancel()
 	results, err := b.agPool.PollAll(ctx)
 	if err != nil {
@@ -1085,14 +1070,11 @@ func (b *Backend) handleAGRefreshOne(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Antigravity telemetry pool chưa sẵn sàng", http.StatusServiceUnavailable)
 		return
 	}
-	ctx, cancel := context.WithTimeout(b.ctx, 30*time.Second)
+	ctx, cancel := context.WithTimeout(b.ctx, agtel.AccountTimeout)
 	defer cancel()
 	if _, err := b.agPool.PollAccount(ctx, req.Email); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
-	}
-	if b.agCache != nil {
-		_ = b.agCache.SaveToDisk()
 	}
 	writeJSON(w, map[string]any{"ok": true, "message": fmt.Sprintf("Đã làm mới %s", req.Email)})
 }
@@ -1764,10 +1746,7 @@ func (b *Backend) handleAGOAuth(w http.ResponseWriter, r *http.Request) {
 		if b.agPool != nil && email != "" {
 			_, _ = b.agPool.PollAccount(b.ctx, email)
 		}
-		if b.agPool != nil {
-			go func() { _, _ = b.agPool.PollAll(b.ctx) }()
-		}
-		b.setOAuthStatus("antigravity", "success", email, fmt.Sprintf("Xác thực thành công! Đã thêm tài khoản %s và đồng bộ hạn mức.", email), capturedURL)
+		b.setOAuthStatus("antigravity", "success", email, fmt.Sprintf("Đã xác thực và lưu tài khoản %s.", email), capturedURL)
 		b.appendAppLog("INFO", "Antigravity OAuth thành công: "+email)
 	}()
 

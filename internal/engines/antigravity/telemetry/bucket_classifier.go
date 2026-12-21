@@ -36,6 +36,7 @@ type rawQuotaResponse struct {
 }
 
 var (
+	windowNames          = strings.NewReplacer("five-hour", "5h", "five_hour", "5h", "5-hour", "5h", "5_hour", "5h", "7-day", "7d", "7_day", "7d")
 	fiveHourWindowTokens = map[string]struct{}{
 		"5h": {}, "5hour": {}, "5hours": {}, "short": {},
 	}
@@ -144,32 +145,43 @@ func (r *rawBucketInfo) toModelQuotaBucket() ModelQuotaBucket {
 	return b
 }
 
-func classifyBucketCycleWindow(b ModelQuotaBucket, now time.Time) string {
-	tokenize := func(s string) []string {
-		return strings.FieldsFunc(strings.ToLower(s), func(r rune) bool {
-			return !unicode.IsLetter(r) && !unicode.IsDigit(r)
-		})
-	}
+func explicitWindow(b ModelQuotaBucket) string {
+	var short, week, has5h bool
 	for _, field := range []string{b.ModelID, b.TokenType} {
-		for _, tok := range tokenize(field) {
-			if _, ok := weeklyWindowTokens[tok]; ok {
-				return "weekly"
+		name := strings.ToLower(strings.TrimSpace(field))
+		name = windowNames.Replace(name)
+		for _, tok := range strings.FieldsFunc(name, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) }) {
+			if _, ok := weeklyWindowTokens[tok]; ok || tok == "wt" {
+				week = true
 			}
 			if _, ok := fiveHourWindowTokens[tok]; ok {
-				return "5h"
+				short = true
 			}
+			has5h = has5h || tok == "5h"
 		}
 	}
-	if !b.ResetTime.IsZero() {
-		delta := b.ResetTime.Sub(now)
-		if delta > 24*time.Hour {
-			return "weekly"
-		}
-		if delta > 0 {
-			return "5h"
-		}
+	if week && !has5h {
+		return "weekly"
 	}
-	return "5h"
+	if short {
+		return "5h"
+	}
+	return ""
+}
+
+func classifyBucketCycleWindow(b ModelQuotaBucket, now time.Time) string {
+	if window := explicitWindow(b); window != "" {
+		return window
+	}
+	delta := b.ResetTime.Sub(now)
+	switch {
+	case delta > 0 && delta <= 12*time.Hour:
+		return "5h"
+	case delta > 24*time.Hour:
+		return "weekly"
+	default:
+		return ""
+	}
 }
 
 func extractBucketFallbackToken(b ModelQuotaBucket) string {
@@ -196,51 +208,90 @@ func extractModelItemExtensionToken(item ModelQuotaItem) string {
 	return strings.Join(parts, "_")
 }
 
-// AggregateBuckets aggregates raw quota buckets into canonical Claude and Gemini ModelQuotaBuckets.
+// Explicit family windows take precedence over inferred windows regardless of wire order.
+type familyQuota struct {
+	bucket              ModelQuotaBucket
+	shortRank, weekRank int
+	overall             bool
+}
+
+func (f *familyQuota) add(src ModelQuotaBucket, now time.Time) {
+	b := &f.bucket
+	if b.ModelID == "" {
+		*b = src
+	}
+	win := classifyBucketCycleWindow(src, now)
+	rank := 1
+	if explicitWindow(src) != "" {
+		rank = 2
+	}
+	apply := func(short bool, frac float64, reset time.Time, disabled bool, priority int) {
+		value, rt, flag, known, prev := &b.WeeklyFraction, &b.WeeklyReset, &b.WeeklyDisabled, &b.WeeklyKnown, &f.weekRank
+		if short {
+			value, rt, flag, known, prev = &b.FiveHourFraction, &b.FiveHourReset, &b.FiveHourDisabled, &b.FiveHourKnown, &f.shortRank
+		}
+		if priority < *prev || (priority == *prev && (frac > *value || (frac == *value && !rt.IsZero() && (reset.IsZero() || !reset.Before(*rt))))) {
+			return
+		}
+		*value, *rt, *flag, *known, *prev = frac, reset, disabled, true, priority
+	}
+	if src.FiveHourKnown || src.WeeklyKnown {
+		if src.FiveHourKnown {
+			rt := src.FiveHourReset
+			if rt.IsZero() && win != "weekly" {
+				rt = src.ResetTime
+			}
+			apply(true, src.FiveHourFraction, rt, src.Disabled || src.FiveHourDisabled, 2)
+		}
+		if src.WeeklyKnown {
+			rt := src.WeeklyReset
+			if rt.IsZero() && win != "5h" {
+				rt = src.ResetTime
+			}
+			apply(false, src.WeeklyFraction, rt, src.Disabled || src.WeeklyDisabled, 2)
+		}
+	} else if win != "" {
+		apply(win == "5h", src.RemainingFraction, src.ResetTime, src.Disabled, rank)
+	} else if !f.overall || src.RemainingFraction < b.RemainingFraction {
+		f.overall = true
+		b.RemainingFraction, b.ResetTime = src.RemainingFraction, src.ResetTime
+	}
+}
+
+func (f *familyQuota) result() ModelQuotaBucket {
+	b := f.bucket
+	if !b.HasFiveHour() && !b.HasWeekly() {
+		return b
+	}
+	b.Disabled = (!b.HasFiveHour() || b.FiveHourDisabled) && (!b.HasWeekly() || b.WeeklyDisabled)
+	if b.HasFiveHour() && !b.FiveHourDisabled && (!b.HasWeekly() || b.WeeklyDisabled || b.FiveHourFraction <= b.WeeklyFraction) {
+		b.RemainingFraction, b.ResetTime = b.FiveHourFraction, b.FiveHourReset
+	} else {
+		b.RemainingFraction, b.ResetTime = b.WeeklyFraction, b.WeeklyReset
+	}
+	return b
+}
+
 func AggregateBuckets(rawBuckets []ModelQuotaBucket) (claude ModelQuotaBucket, gemini ModelQuotaBucket, earliestReset time.Time) {
 	now := time.Now()
-	hasClaude := false
-	hasGemini := false
-
-	merge := func(dst *ModelQuotaBucket, initialized *bool, src ModelQuotaBucket) {
-		if !*initialized {
-			*dst = src
-			*initialized = true
-		} else if src.RemainingFraction < dst.RemainingFraction {
-			dst.RemainingFraction = src.RemainingFraction
-			if !src.ResetTime.IsZero() {
-				dst.ResetTime = src.ResetTime
-			}
-		}
-		win := classifyBucketCycleWindow(src, now)
-		if win == "weekly" {
-			if dst.WeeklyReset.IsZero() || src.RemainingFraction < dst.WeeklyFraction {
-				dst.WeeklyFraction = src.RemainingFraction
-				dst.WeeklyReset = src.ResetTime
-				dst.WeeklyDisabled = src.Disabled
-			}
-		} else {
-			if dst.FiveHourReset.IsZero() || src.RemainingFraction < dst.FiveHourFraction {
-				dst.FiveHourFraction = src.RemainingFraction
-				dst.FiveHourReset = src.ResetTime
-				dst.FiveHourDisabled = src.Disabled
-			}
-		}
-		if !src.ResetTime.IsZero() && (earliestReset.IsZero() || src.ResetTime.Before(earliestReset)) {
-			earliestReset = src.ResetTime
-		}
-	}
-
+	var cl, gem familyQuota
 	for _, b := range rawBuckets {
-		pool := model.ResolveQuotaPool(b.ModelID, "", "", b.TokenType)
-		switch pool {
+		switch model.ResolveQuotaPool(b.ModelID, "", "", b.TokenType) {
 		case model.QuotaPoolClaude:
-			merge(&claude, &hasClaude, b)
+			cl.add(b, now)
 		case model.QuotaPoolGemini:
-			merge(&gemini, &hasGemini, b)
+			gem.add(b, now)
 		}
 	}
-	return claude, gemini, earliestReset
+	claude, gemini = cl.result(), gem.result()
+	for _, b := range []ModelQuotaBucket{claude, gemini} {
+		for _, rt := range []time.Time{b.ResetTime, b.FiveHourReset, b.WeeklyReset} {
+			if !rt.IsZero() && (earliestReset.IsZero() || rt.Before(earliestReset)) {
+				earliestReset = rt
+			}
+		}
+	}
+	return
 }
 
 // ExtractExtensionBuckets extracts non-Claude, non-Gemini extension model quota buckets.

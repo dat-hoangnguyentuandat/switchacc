@@ -93,16 +93,30 @@ func (s *AccountStore) GetDiscoveredStoreDir() string {
 
 // SaveAccount persists an account token envelope unconditionally.
 func (s *AccountStore) SaveAccount(email string, token *model.TokenData) error {
-	_, err := s.saveAccount(email, token, false)
+	_, err := s.saveAccount(email, token, saveExplicit)
 	return err
 }
 
-// SaveAccountIfChanged persists an account token envelope only if the payload differs from disk.
+// SaveAccountIfChanged captures a live credential only when it can safely supersede the stored session.
 func (s *AccountStore) SaveAccountIfChanged(email string, token *model.TokenData) (bool, error) {
-	return s.saveAccount(email, token, true)
+	return s.saveAccount(email, token, saveCapture)
 }
 
-func (s *AccountStore) saveAccount(email string, token *model.TokenData, onlyIfChanged bool) (bool, error) {
+type saveMode uint8
+
+const (
+	saveExplicit saveMode = iota
+	saveCapture
+	saveLogin
+)
+
+// SaveLogin re-enables an account in the same write that commits its verified grant.
+func (s *AccountStore) SaveLogin(email string, token *model.TokenData) error {
+	_, err := s.saveAccount(email, token, saveLogin)
+	return err
+}
+
+func (s *AccountStore) saveAccount(email string, token *model.TokenData, mode saveMode) (bool, error) {
 	email = strings.TrimSpace(strings.ToLower(email))
 	if email == "" {
 		return false, fmt.Errorf("email cannot be empty")
@@ -129,6 +143,16 @@ func (s *AccountStore) saveAccount(email string, token *model.TokenData, onlyIfC
 	if existingBytes, rerr := os.ReadFile(targetPath); rerr == nil {
 		var existing StoredAccountEnvelope
 		if uerr := json.Unmarshal(existingBytes, &existing); uerr == nil {
+			if mode == saveCapture && existing.TokenData.IsValid() {
+				old := existing.TokenData
+				// A background capture is never authoritative over a newer login.
+				if (!old.Unified && token.Unified) ||
+					(old.RefreshToken != "" && strings.TrimSpace(token.RefreshToken) == "") ||
+					(!old.Expiry.IsZero() && !token.Expiry.After(old.Expiry)) ||
+					(!token.Expiry.IsZero() && !token.Expiry.After(time.Now())) {
+					return false, nil
+				}
+			}
 			env.Tier = existing.Tier
 			env.Status = existing.Status
 			env.TosBlocked = existing.TosBlocked
@@ -140,13 +164,16 @@ func (s *AccountStore) saveAccount(email string, token *model.TokenData, onlyIfC
 			if env.IsGcpTos == nil {
 				env.IsGcpTos = existing.IsGcpTos
 			}
-			if onlyIfChanged && existing.TokenData != nil && tokensEquivalent(existing.TokenData, token) &&
+			if mode == saveCapture && existing.TokenData != nil && tokensEquivalent(existing.TokenData, token) &&
 				existing.ProjectID == env.ProjectID && boolPtrEqual(existing.IsGcpTos, env.IsGcpTos) {
 				return false, nil
 			}
 		}
 	}
 
+	if mode == saveLogin && strings.EqualFold(strings.TrimSpace(env.Status), AccountStatusOff) {
+		env.Status = AccountStatusOn
+	}
 	if err := writeEnvelopeAtomically(s.storeDir, targetPath, &env); err != nil {
 		return false, err
 	}

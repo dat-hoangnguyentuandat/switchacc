@@ -100,14 +100,28 @@ func (m *AccountManager) AuthenticateAccountViaOAuth(ctx context.Context, expect
 	}
 
 	email := normalizeIdentity(res.Email)
-	m.clearDeletedOffline(email)
-	if m.store != nil {
-		if serr := m.store.SaveAccount(email, res.Token); serr != nil {
-			return res, serr
-		}
+	if normExpected != "" && email != normExpected {
+		return nil, &connector.OAuthIdentityMismatchError{ExpectedEmail: normExpected, ActualEmail: email}
 	}
-	if m.discoveredStore != nil {
-		_ = m.discoveredStore.SaveDiscovered(email, true)
+	err = m.session.mutate(oauthCtx, func(ctx context.Context) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if m.store == nil {
+			return errors.New("account store is not initialized")
+		}
+		if err := m.store.SaveLogin(email, res.Token); err != nil {
+			return err
+		}
+		m.clearDeletedOffline(email)
+		m.rememberResolvedTokenEmail(res.Token, email)
+		if m.discoveredStore != nil {
+			_ = m.discoveredStore.SaveDiscovered(email, true)
+		}
+		return nil
+	})
+	if err != nil {
+		return res, err
 	}
 	return res, nil
 }

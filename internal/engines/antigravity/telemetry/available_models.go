@@ -45,27 +45,44 @@ func (c *QuotaClient) fetchAvailableModels(ctx context.Context, accessToken stri
 		return nil, err
 	}
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(bodyBytes))
-	if err != nil {
-		return nil, err
+	delay := c.retryDelay
+	if delay <= 0 {
+		delay = 500 * time.Millisecond
 	}
-	c.applyCloudCodeHeaders(req, accessToken, c.UserAgent(), ccCtx)
-
-	resp, err := c.httpClient.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-
-	respBody, err := io.ReadAll(io.LimitReader(resp.Body, 4*1024*1024))
-	if err != nil {
-		return nil, err
-	}
-	if resp.StatusCode == http.StatusNotFound {
-		return nil, errors.New("fetchAvailableModels endpoint returned 404")
-	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, fmt.Errorf("fetchAvailableModels returned HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(respBody)))
+	var respBody []byte
+	for attempt := 1; ; attempt++ {
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(bodyBytes))
+		if err != nil {
+			return nil, err
+		}
+		c.applyCloudCodeHeaders(req, accessToken, c.UserAgent(), ccCtx)
+		resp, err := c.httpClient.Do(req)
+		if err == nil {
+			respBody, err = io.ReadAll(io.LimitReader(resp.Body, 4*1024*1024))
+			_ = resp.Body.Close()
+			if err == nil {
+				if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+					break
+				}
+				err = fmt.Errorf("fetchAvailableModels returned HTTP %d", resp.StatusCode)
+				if resp.StatusCode != http.StatusTooManyRequests && resp.StatusCode < 500 {
+					return nil, err
+				}
+			}
+		}
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		if attempt >= 3 {
+			return nil, err
+		}
+		timer := time.NewTimer(time.Duration(attempt) * delay)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return nil, ctx.Err()
+		case <-timer.C:
+		}
 	}
 
 	var parsed rawAvailableModelsResponse
