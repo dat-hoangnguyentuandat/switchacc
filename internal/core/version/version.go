@@ -6,8 +6,8 @@ package version
 import "fmt"
 
 var (
-	// Version is injected via -ldflags "-X 'switchacc/internal/core/version.Version=1.5.31'".
-	Version = "1.5.31"
+	// Version is injected via -ldflags "-X 'switchacc/internal/core/version.Version=1.5.32'".
+	Version = "1.5.32"
 	// GitCommit is injected via -ldflags "-X 'switchacc/internal/core/version.GitCommit=358335d'".
 	GitCommit = "358335d"
 )
