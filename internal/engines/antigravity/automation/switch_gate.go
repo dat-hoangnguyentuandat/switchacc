@@ -47,11 +47,14 @@ func (g *SwitchGate) TryExecute(ctx context.Context, fn func(context.Context) er
 		return ErrSwitchGateBusy
 	}
 
-	guard, acquired, err := lock.TryAcquire(g.mutexName)
+	guard, _, err := lock.TryAcquire(g.mutexName)
+	if errors.Is(err, lock.ErrAlreadyLocked) {
+		return ErrSwitchGateBusy
+	}
 	if err != nil {
 		return err
 	}
-	if !acquired {
+	if guard == nil {
 		return ErrSwitchGateBusy
 	}
 	defer func() {

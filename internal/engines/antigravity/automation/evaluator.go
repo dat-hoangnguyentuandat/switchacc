@@ -46,6 +46,24 @@ func (c *AutomationController) OnTelemetryUpdate(results []*telemetry.AccountQuo
 	_ = results
 	go func() {
 		ctx := c.monitorContext()
+		c.mu.Lock()
+		pending := c.pendingDecision
+		c.mu.Unlock()
+		if pending != nil {
+			overview, err := c.accountOverview(ctx)
+			if err != nil || overview == nil {
+				return
+			}
+			if strings.EqualFold(overview.ActiveEmail, pending.ActiveEmail) {
+				c.triggerSwitch(ctx, pending)
+				return
+			}
+			c.mu.Lock()
+			if c.pendingDecision == pending {
+				c.pendingDecision = nil
+			}
+			c.mu.Unlock()
+		}
 		decision, err := c.EvaluateProactiveTrigger(ctx)
 		if err != nil || decision == nil || !decision.ShouldSwitch {
 			return
@@ -64,7 +82,7 @@ func (c *AutomationController) EvaluateProactiveTrigger(ctx context.Context) (*S
 	}
 	defer c.evaluating.Store(false)
 
-	overview, err := c.mgr.SyncAndGetAccountStates(ctx)
+	overview, err := c.accountOverview(ctx)
 	if err != nil || overview == nil || strings.TrimSpace(overview.ActiveEmail) == "" {
 		return nil, err
 	}

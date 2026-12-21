@@ -3,7 +3,10 @@ package automation
 import (
 	"context"
 	"fmt"
+	"path/filepath"
 	"strings"
+	"switchacc/internal/engines/antigravity/continuation"
+	"switchacc/internal/platform/paths"
 
 	"switchacc/internal/core/preferences"
 	"switchacc/internal/engines/antigravity/manager"
@@ -29,7 +32,7 @@ func (c *AutomationController) TriggerSwitchForConversation(ctx context.Context,
 }
 
 func (c *AutomationController) triggerSwitch(ctx context.Context, decision *SwitchDecision) {
-	if c == nil || decision == nil || !decision.ShouldSwitch {
+	if c == nil || !c.enabled.Load() || c.IsBusy() || decision == nil || !decision.ShouldSwitch {
 		return
 	}
 	if !c.isSwitching.CompareAndSwap(false, true) {
@@ -38,7 +41,7 @@ func (c *AutomationController) triggerSwitch(ctx context.Context, decision *Swit
 	defer c.isSwitching.Store(false)
 
 	err := ExecuteSwitchWithGate(ctx, c.gate, func(gateCtx context.Context) error {
-		overview, oerr := c.mgr.SyncAndGetAccountStates(gateCtx)
+		overview, oerr := c.accountOverview(gateCtx)
 		if oerr != nil || overview == nil {
 			return oerr
 		}
@@ -67,7 +70,7 @@ func (c *AutomationController) triggerSwitch(ctx context.Context, decision *Swit
 				q, _ = c.cache.Get(acc.Email)
 			}
 			var refreshTok string
-			if c.mgr.Store() != nil {
+			if c.mgr != nil && c.mgr.Store() != nil {
 				if tok, terr := c.mgr.Store().GetAccount(acc.Email); terr == nil && tok != nil {
 					refreshTok = tok.RefreshToken
 				}
@@ -95,38 +98,74 @@ func (c *AutomationController) triggerSwitch(ctx context.Context, decision *Swit
 		SortCandidatesBurnDownWithTier(eligible)
 		eligible = preferences.SelectPool(pool, eligible, email)
 		if len(eligible) == 0 {
+			pending := *decision
+			pending.ActiveEmail = activeEmail
+			c.mu.Lock()
+			c.pendingDecision = &pending
+			c.mu.Unlock()
 			backupOnCount := countUsableOnTokenBackups(candidates, activeEmail)
 			c.enterStandbyWait(activeEmail, modelID, backupOnCount, exclusions)
 			return nil
 		}
 
-		target := eligible[0]
+		for _, target := range eligible {
+			if gateCtx.Err() != nil {
+				return gateCtx.Err()
+			}
+			if !c.enabled.Load() {
+				return nil
+			}
 
-		c.EmitStatus(StatusSwitching, fmt.Sprintf("Auto-switching from %s to %s (%s)", activeEmail, target.Email, decision.Reason), decision)
+			c.EmitStatus(StatusSwitching, fmt.Sprintf("Auto-switching from %s to %s (%s)", activeEmail, target.Email, decision.Reason), decision)
 
-		var hints []string
-		if decision.TriggerConversationID != "" {
-			hints = append(hints, decision.TriggerConversationID)
-		}
-		opts := manager.SwitchOptions{
-			InterruptedHints: hints,
-			TimelineDir:      c.resolveTimelineDir(),
-			IsFreeAccount:    telemetry.NormalizeTier(target.Tier) == telemetry.TierFree,
-		}
-		res, serr := c.mgr.SwitchAccountWithOptions(gateCtx, target.Email, opts)
-		if serr != nil {
-			c.EmitStatus(StatusError, fmt.Sprintf("Auto-switch to %s failed: %v", target.Email, serr), serr.Error())
-			return serr
-		}
+			var hints []string
+			if decision.TriggerConversationID != "" {
+				hints = append(hints, decision.TriggerConversationID)
+			}
+			opts := manager.SwitchOptions{
+				InterruptedHints: hints,
+				TimelineDir:      c.resolveTimelineDir(),
+				IsFreeAccount:    telemetry.NormalizeTier(target.Tier) == telemetry.TierFree,
+			}
+			baseline := continuation.SnapshotMaxCLIStepIndices(filepath.Join(paths.AntigravityCLIDataDir(), "conversations"))
+			res, serr := c.switchAccount(gateCtx, target.Email, opts)
+			if serr != nil {
+				c.EmitStatus(StatusError, fmt.Sprintf("Auto-switch to %s failed: %v", target.Email, serr), serr.Error())
+				// A failed switch may already have changed credentials. Re-read live
+				// identity before another attempt so a partially completed swap is visible.
+				current, err := c.accountOverview(gateCtx)
+				if err != nil || current == nil {
+					return serr
+				}
+				if !strings.EqualFold(current.ActiveEmail, activeEmail) {
+					return serr
+				}
+				continue
+			}
 
-		if c.retryCoord != nil {
-			c.retryCoord.InvalidateSession()
-			c.retryCoord.SetCurrentEmail(target.Email)
-			c.retryCoord.SetCurrentTier(target.Tier)
+			c.mu.Lock()
+			c.pendingDecision = nil
+			c.mu.Unlock()
+			if c.retryCoord != nil {
+				c.retryCoord.InvalidateSession()
+				c.retryCoord.SetCurrentEmail(target.Email)
+				c.retryCoord.SetCurrentTier(target.Tier)
+			}
+			c.clearDiagnosticKey()
+			c.requestFreshQuota()
+			c.EmitStatus(StatusSwitched, fmt.Sprintf("Switched to %s", target.Email), res)
+			if res != nil && res.ContinuationSummary != nil && (res.ContinuationSummary.FailedCount > 0 || len(res.ContinuationSummary.Errors) > 0) {
+				c.EmitStatus(StatusError, "Account switched, but some conversations could not resume", res.ContinuationSummary)
+			}
+			c.observeCLIContinuation(res, baseline)
+			return nil
 		}
-		c.clearDiagnosticKey()
-		c.requestFreshQuota()
-		c.EmitStatus(StatusSwitched, fmt.Sprintf("Switched to %s", target.Email), res)
+		pending := *decision
+		pending.ActiveEmail = activeEmail
+		c.mu.Lock()
+		c.pendingDecision = &pending
+		c.mu.Unlock()
+		c.enterStandbyWait(activeEmail, modelID, countUsableOnTokenBackups(candidates, activeEmail), exclusions)
 		return nil
 	})
 	if err != nil && err != ErrSwitchGateBusy {

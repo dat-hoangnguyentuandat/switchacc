@@ -64,7 +64,7 @@ func FilterEligibleCandidatesWithTokens(candidates []CandidateAccount, activeEma
 			exclusions = append(exclusions, CandidateExclusion{Email: email, Criterion: 2, Reason: "token_invalid"})
 			continue
 		}
-		if cand.RawQuota != nil && (cand.RawQuota.TosBlocked || cand.RawQuota.IsForbidden) {
+		if cand.RawQuota != nil && (isPermanentAuthError(cand.RawQuota)) {
 			exclusions = append(exclusions, CandidateExclusion{Email: email, Criterion: 3, Reason: "tos_or_forbidden"})
 			continue
 		}

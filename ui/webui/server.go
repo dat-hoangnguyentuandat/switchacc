@@ -283,7 +283,8 @@ func (b *Backend) initEngines() {
 		b.agAutoCtrl = autoCtrl
 		b.agSwitchGate = agauto.NewSwitchGate(agauto.GetDefaultSwitchGateName())
 
-		loop.SetUpdateCallback(func(_ []*agtel.AccountQuotaData) {
+		loop.SetUpdateCallback(func(results []*agtel.AccountQuotaData) {
+			autoCtrl.OnTelemetryUpdate(results)
 			ctx, cancel := context.WithTimeout(b.ctx, 10*time.Second)
 			defer cancel()
 			if ov, oerr := mgr.SyncAndGetAccountStates(ctx); oerr == nil {

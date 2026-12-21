@@ -16,6 +16,7 @@ import (
 
 // AutomationController orchestrates proactive quota monitoring, reactive error recovery, and automated account switching.
 type AutomationController struct {
+	pendingDecision   *SwitchDecision
 	AccountPool       func() preferences.AccountPool
 	enabled           atomic.Bool
 	isSwitching       atomic.Bool
@@ -25,6 +26,8 @@ type AutomationController struct {
 	cache             *telemetry.QuotaCache
 	retryCoord        *RetryCoordinator
 	gate              *SwitchGate
+	overviewFn        func(context.Context) (*manager.AccountOverview, error)
+	switchFn          func(context.Context, string, manager.SwitchOptions) (*manager.SwitchResult, error)
 	clientFinder      func(context.Context) (*connector.Client, error)
 	activeThreadsFn   func(context.Context) ([]reloader.ActiveThread, error)
 	pbtxtPath         string
@@ -324,4 +327,17 @@ func (c *AutomationController) findClient(ctx context.Context) (*connector.Clien
 		return c.clientFinder(ctx)
 	}
 	return c.defaultFindClient(ctx)
+}
+
+func (c *AutomationController) accountOverview(ctx context.Context) (*manager.AccountOverview, error) {
+	if c.overviewFn != nil {
+		return c.overviewFn(ctx)
+	}
+	return c.mgr.SyncAndGetAccountStates(ctx)
+}
+func (c *AutomationController) switchAccount(ctx context.Context, email string, opts manager.SwitchOptions) (*manager.SwitchResult, error) {
+	if c.switchFn != nil {
+		return c.switchFn(ctx, email, opts)
+	}
+	return c.mgr.SwitchAccountWithOptions(ctx, email, opts)
 }
