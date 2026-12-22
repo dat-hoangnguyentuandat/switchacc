@@ -2,6 +2,7 @@ package automation
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -31,12 +32,15 @@ func (c *AutomationController) TriggerSwitchForConversation(ctx context.Context,
 	c.triggerSwitch(ctx, decision)
 }
 
-func (c *AutomationController) triggerSwitch(ctx context.Context, decision *SwitchDecision) {
-	if c == nil || !c.enabled.Load() || c.IsBusy() || decision == nil || !decision.ShouldSwitch {
-		return
+func (c *AutomationController) triggerSwitch(ctx context.Context, decision *SwitchDecision) error {
+	if c == nil || !c.enabled.Load() || decision == nil || !decision.ShouldSwitch {
+		return nil
+	}
+	if c.IsBusy() {
+		return ErrSwitchGateBusy
 	}
 	if !c.isSwitching.CompareAndSwap(false, true) {
-		return
+		return ErrSwitchGateBusy
 	}
 	defer c.isSwitching.Store(false)
 
@@ -61,6 +65,24 @@ func (c *AutomationController) triggerSwitch(ctx context.Context, decision *Swit
 			modelID = rm.ModelID
 			alias = rm.Alias
 			label = rm.Label
+		}
+
+		// Include conversations discovered after the decision was made.
+		coModels := append([]string(nil), decision.CoActiveModels...)
+		if threads, err := c.scanActiveThreads(gateCtx); err == nil {
+			for _, thread := range threads {
+				coModels = append(coModels, thread.EffectiveModelID())
+			}
+		}
+		seenModels := map[string]bool{strings.ToLower(strings.TrimSpace(modelID)): true}
+		coActive := make([]string, 0, len(coModels))
+		for _, m := range coModels {
+			m = strings.TrimSpace(m)
+			key := strings.ToLower(m)
+			if key != "" && !seenModels[key] {
+				seenModels[key] = true
+				coActive = append(coActive, m)
+			}
 		}
 
 		candidates := make([]CandidateAccount, 0, len(overview.Accounts))
@@ -94,8 +116,8 @@ func (c *AutomationController) triggerSwitch(ctx context.Context, decision *Swit
 		}
 		email := func(a CandidateAccount) string { return a.Email }
 		candidates = preferences.SelectPool(pool, candidates, email)
-		eligible, exclusions := FilterEligibleCandidatesWithTokens(candidates, activeEmail, decision.CoActiveModels)
-		SortCandidatesBurnDownWithTier(eligible)
+		eligible, exclusions := FilterEligibleCandidatesWithTokens(candidates, activeEmail, coActive)
+		SortCandidatesBurnDownWithTier(eligible, c.resolveActiveAccountTier(activeEmail))
 		eligible = preferences.SelectPool(pool, eligible, email)
 		if len(eligible) == 0 {
 			pending := *decision
@@ -104,7 +126,11 @@ func (c *AutomationController) triggerSwitch(ctx context.Context, decision *Swit
 			c.pendingDecision = &pending
 			c.mu.Unlock()
 			backupOnCount := countUsableOnTokenBackups(candidates, activeEmail)
-			c.enterStandbyWait(activeEmail, modelID, backupOnCount, exclusions)
+			if backupOnCount > 0 {
+				c.enterStandbyWait(activeEmail, modelID, backupOnCount, exclusions)
+			} else {
+				c.enterSafetyStop("no_backup_accounts", exclusions)
+			}
 			return nil
 		}
 
@@ -116,6 +142,27 @@ func (c *AutomationController) triggerSwitch(ctx context.Context, decision *Swit
 				return nil
 			}
 
+			fresh, preflightErr := c.preflightAccount(gateCtx, target.Email)
+			if preflightErr != nil || !isCandidateEligibleForModel(fresh, modelID, alias, label) {
+				c.EmitStatus(StatusEvaluating, fmt.Sprintf("Skipping %s after quota preflight", target.Email), preflightErr)
+				continue
+			}
+			coEligible := true
+			for _, coModel := range coActive {
+				if !isCandidateEligibleForModel(fresh, coModel, "", "") {
+					coEligible = false
+					break
+				}
+			}
+			if !coEligible {
+				continue
+			}
+			if !c.enabled.Load() {
+				return nil
+			}
+			if fresh.Tier != "" {
+				target.Tier = fresh.Tier
+			}
 			c.EmitStatus(StatusSwitching, fmt.Sprintf("Auto-switching from %s to %s (%s)", activeEmail, target.Email, decision.Reason), decision)
 
 			var hints []string
@@ -131,6 +178,15 @@ func (c *AutomationController) triggerSwitch(ctx context.Context, decision *Swit
 			res, serr := c.switchAccount(gateCtx, target.Email, opts)
 			if serr != nil {
 				c.EmitStatus(StatusError, fmt.Sprintf("Auto-switch to %s failed: %v", target.Email, serr), serr.Error())
+				if res != nil && res.CredentialSwitched {
+					if c.retryCoord != nil {
+						c.retryCoord.InvalidateSession()
+						c.retryCoord.SetCurrentEmail(target.Email)
+						c.retryCoord.SetCurrentTier(target.Tier)
+					}
+					c.requestFreshQuota()
+					return serr
+				}
 				// A failed switch may already have changed credentials. Re-read live
 				// identity before another attempt so a partially completed swap is visible.
 				current, err := c.accountOverview(gateCtx)
@@ -171,4 +227,14 @@ func (c *AutomationController) triggerSwitch(ctx context.Context, decision *Swit
 	if err != nil && err != ErrSwitchGateBusy {
 		c.EmitStatus(StatusError, err.Error(), nil)
 	}
+	return err
+}
+func (c *AutomationController) preflightAccount(ctx context.Context, email string) (*telemetry.AccountQuotaData, error) {
+	if c.preflightFn != nil {
+		return c.preflightFn(ctx, email)
+	}
+	if c.pool == nil {
+		return nil, errors.New("quota preflight unavailable")
+	}
+	return c.pool.PollAccount(ctx, email)
 }

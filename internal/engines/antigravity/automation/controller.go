@@ -17,6 +17,8 @@ import (
 // AutomationController orchestrates proactive quota monitoring, reactive error recovery, and automated account switching.
 type AutomationController struct {
 	pendingDecision   *SwitchDecision
+	preflightFn       func(context.Context, string) (*telemetry.AccountQuotaData, error)
+	switchRetryDelay  time.Duration
 	AccountPool       func() preferences.AccountPool
 	enabled           atomic.Bool
 	isSwitching       atomic.Bool

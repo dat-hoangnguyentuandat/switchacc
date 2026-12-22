@@ -2,6 +2,7 @@ package clireloader
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"strings"
 	"time"
@@ -72,6 +73,7 @@ func (r *Reloader) ResumeSnapshot(ctx context.Context, instances []CLIInstance, 
 		}
 	}
 	used := make([]bool, len(instances))
+	usedPID := make(map[int]bool)
 	seen := make(map[string]bool, len(threads))
 	sum := &continuation.ContinuationSummary{}
 	for _, thread := range threads {
@@ -81,17 +83,30 @@ func (r *Reloader) ResumeSnapshot(ctx context.Context, instances []CLIInstance, 
 		}
 		seen[id] = true
 		var inst CLIInstance
-		if i, ok := byID[id]; ok {
+		if i, ok := byID[id]; ok && (instances[i].PID <= 0 || !usedPID[instances[i].PID]) {
 			inst = instances[i]
 			used[i] = true
+			if inst.PID > 0 {
+				usedPID[inst.PID] = true
+			}
 		} else {
 			// Snapshot-only conversations have no known shell or working directory.
 			inst.ConversationID = strings.TrimSpace(thread.ThreadID)
 			inst.TerminalKind = TerminalWindowsTerminal
-			inst.WorkingDir, _ = os.UserHomeDir()
+			inst.WorkingDir = strings.TrimSpace(thread.Project)
+			if inst.WorkingDir == "" {
+				inst.WorkingDir, _ = os.UserHomeDir()
+			}
+			model := strings.TrimSpace(thread.EffectiveModelID())
+			if model != "" && !strings.HasPrefix(strings.ToUpper(model), "MODEL_PLACEHOLDER_") && !strings.EqualFold(model, "MODEL_GOOGLE_GEMINI_INTERNAL_BYOM") {
+				inst.PreservedFlags = []string{"--model", model}
+			}
 		}
 		sum.TotalThreads++
-		if _, err := r.RelaunchAndContinue(ctx, []CLIInstance{inst}, prompt); err != nil {
+		if n, err := r.RelaunchAndContinue(ctx, []CLIInstance{inst}, prompt); err != nil || n == 0 {
+			if err == nil {
+				err = fmt.Errorf("no CLI launched for conversation %s", thread.ThreadID)
+			}
 			sum.FailedCount++
 			sum.Errors = append(sum.Errors, err.Error())
 		} else {
@@ -101,8 +116,11 @@ func (r *Reloader) ResumeSnapshot(ctx context.Context, instances []CLIInstance, 
 	}
 	var passive []CLIInstance
 	for i, inst := range instances {
-		if !used[i] {
+		if !used[i] && (inst.PID <= 0 || !usedPID[inst.PID]) {
 			passive = append(passive, inst)
+			if inst.PID > 0 {
+				usedPID[inst.PID] = true
+			}
 		}
 	}
 	if _, err := r.Relaunch(ctx, passive); err != nil {
@@ -124,6 +142,9 @@ func (r *Reloader) launchInstances(ctx context.Context, instances []CLIInstance,
 	launched := 0
 	var firstErr error
 	for _, inst := range instances {
+		if err := ctx.Err(); err != nil {
+			return launched, err
+		}
 		bin := strings.TrimSpace(inst.BinaryPath)
 		if bin == "" || !isFileExists(bin) {
 			bin = r.resolveBinaryPath()
@@ -148,7 +169,9 @@ func (r *Reloader) launchInstances(ctx context.Context, instances []CLIInstance,
 			continue
 		}
 		launched++
-		_ = r.Sleep(ctx, 250*time.Millisecond)
+		if err := r.Sleep(ctx, 250*time.Millisecond); err != nil {
+			return launched, err
+		}
 	}
 	return launched, firstErr
 }

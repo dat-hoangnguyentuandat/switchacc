@@ -2,6 +2,7 @@ package clireloader
 
 import (
 	"database/sql"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -138,6 +139,10 @@ func loadCLISummaryRecords(summariesDbPath string) []cliSummaryRecord {
 }
 
 func inspectPIDLogFile(dataDir string, pid int) string {
+	if pid <= 0 {
+		return ""
+	}
+	pidMarker := regexp.MustCompile(fmt.Sprintf("Starting language server process with pid %d([^0-9]|$)", pid))
 	logsDir := filepath.Join(dataDir, "logs")
 	entries, err := os.ReadDir(logsDir)
 	if err != nil {
@@ -165,12 +170,14 @@ func inspectPIDLogFile(dataDir string, pid int) string {
 		if rerr != nil {
 			continue
 		}
+		if !pidMarker.Match(raw) {
+			continue
+		}
 		matches := uuidRe.FindAllString(string(raw), -1)
 		if len(matches) > 0 {
 			return matches[len(matches)-1]
 		}
 	}
-	_ = pid
 	return ""
 }
 

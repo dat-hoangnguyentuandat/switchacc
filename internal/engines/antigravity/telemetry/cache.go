@@ -36,6 +36,13 @@ func IsSummaryBucketName(name string) bool {
 	case "", "default", "summary", "all", "total", "unknown", "claude", "gemini", "5h", "weekly":
 		return true
 	default:
+		for _, sep := range []string{"-", ":", " "} {
+			for _, family := range []string{"gemini", "claude", "3p"} {
+				if n == family+sep+"5h" || n == family+sep+"weekly" {
+					return true
+				}
+			}
+		}
 		return false
 	}
 }

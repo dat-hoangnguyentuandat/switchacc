@@ -75,6 +75,9 @@ func (c *AutomationController) enterStandbyWait(activeEmail, activeModelID strin
 }
 
 func (c *AutomationController) enterSafetyStop(reason string, details any) {
+	c.mu.Lock()
+	c.pendingDecision = nil
+	c.mu.Unlock()
 	c.SetEnabled(false)
 	c.recordDiagnosticTimeline("safety_stop:"+reason, "automation_safety_stop", reason, map[string]any{
 		"reason": reason,

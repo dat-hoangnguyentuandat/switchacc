@@ -85,7 +85,7 @@ func hasConcreteModelCatalogItems(quota *telemetry.AccountQuotaData) bool {
 		return false
 	}
 	for _, m := range quota.Models {
-		if strings.TrimSpace(m.Name) != "" && !m.QuotaInfoMissing {
+		if strings.TrimSpace(m.Name) != "" && !telemetry.IsSummaryBucketName(m.Name) {
 			return true
 		}
 	}
@@ -94,7 +94,7 @@ func hasConcreteModelCatalogItems(quota *telemetry.AccountQuotaData) bool {
 
 func matchesModelItem(item telemetry.ModelQuotaItem, modelID, alias, label string) bool {
 	candidates := []string{
-		stripDisabledModelSuffix(stripThinkingLevelSuffix(modelID)),
+		stripDisabledModelSuffix(stripThinkingLevelSuffix(strings.TrimPrefix(strings.TrimSpace(modelID), "models/"))),
 		stripDisabledModelSuffix(stripThinkingLevelSuffix(alias)),
 		stripDisabledModelSuffix(stripThinkingLevelSuffix(label)),
 	}
@@ -102,7 +102,7 @@ func matchesModelItem(item telemetry.ModelQuotaItem, modelID, alias, label strin
 		if c == "" {
 			continue
 		}
-		if strings.EqualFold(strings.TrimSpace(item.Name), c) ||
+		if strings.EqualFold(strings.TrimPrefix(strings.TrimSpace(item.Name), "models/"), c) ||
 			strings.EqualFold(strings.TrimSpace(item.DisplayName), c) ||
 			hasWordBoundaryContains(item.Name, c) ||
 			hasWordBoundaryContains(item.DisplayName, c) {
@@ -141,33 +141,69 @@ func EvaluateModelEntitlement(quota *telemetry.AccountQuotaData, modelID, alias,
 	if quota == nil {
 		return EntitlementUnknown
 	}
-	if quota.TosBlocked || quota.IsForbidden {
+	if isPermanentAuthError(quota) {
 		return EntitlementUnsupported
 	}
-	if hasConcreteModelCatalogItems(quota) {
-		for _, item := range quota.Models {
-			if matchesModelItem(item, modelID, alias, label) && isMatchedModelItemFamilyEligible(item, modelID, alias, label) {
-				return EntitlementSupported
-			}
-		}
-	}
-	if isExtensionBucketEligible(quota, modelID, alias, label) {
-		return EntitlementSupported
+	if quota.Status == telemetry.QuotaStatusError || quota.Status == telemetry.QuotaStatusDisabled {
+		return EntitlementUnknown
 	}
 	pool := model.ResolveQuotaPool(modelID, alias, label, "")
-	if pool == model.QuotaPoolClaude && quota.Claude.Disabled {
+	var family telemetry.ModelQuotaBucket
+	if pool == model.QuotaPoolClaude {
+		family = quota.Claude
+	}
+	if pool == model.QuotaPoolGemini {
+		family = quota.Gemini
+	}
+	if family.Disabled || family.FiveHourDisabled || family.WeeklyDisabled {
 		return EntitlementUnsupported
 	}
-	if pool == model.QuotaPoolGemini && quota.Gemini.Disabled {
+	for k, b := range quota.ExtensionBuckets {
+		if hasWordBoundaryContains(k, modelID) || hasWordBoundaryContains(k, alias) || matchesExtensionRawBucket(b, modelID, alias, label) {
+			if b.Disabled || b.WeeklyDisabled {
+				return EntitlementUnsupported
+			}
+			return EntitlementSupported
+		}
+	}
+	catalog := hasConcreteModelCatalogItems(quota)
+	if catalog {
+		matched, unlocked := false, false
+		for _, item := range quota.Models {
+			if telemetry.IsSummaryBucketName(item.Name) {
+				continue
+			}
+			if matchesModelItem(item, modelID, alias, label) && isMatchedModelItemFamilyEligible(item, modelID, alias, label) {
+				matched = true
+				// The binary accepts a disabled model with a non-empty reset time.
+				if !strings.Contains(strings.ToLower(item.Name), "disabled") || strings.TrimSpace(item.ResetTime) != "" {
+					unlocked = true
+				}
+			}
+		}
+		if matched {
+			if unlocked {
+				return EntitlementSupported
+			}
+			return EntitlementUnsupported
+		}
+		if quota.QuotaSummaryStale && pool == model.QuotaPoolUnknown && !strings.Contains(strings.ToLower(modelID+" "+alias+" "+label), "gemini") {
+			return EntitlementUnknown
+		}
 		return EntitlementUnsupported
 	}
-	if isRestrictedModelTier(quota.Tier) && strings.Contains(strings.ToLower(modelID+" "+alias+" "+label), "ultra") {
-		return EntitlementUnsupported
+	if quota.QuotaSummaryStale {
+		return EntitlementUnknown
 	}
-	return EntitlementSupported
+	tier := telemetry.NormalizeTier(quota.Tier)
+	if (tier == "" || tier == "--" || tier == telemetry.TierUnknown) &&
+		quota.Claude.ModelID == "" && !quota.Claude.HasFiveHour() && !quota.Claude.HasWeekly() &&
+		quota.Gemini.ModelID == "" && !quota.Gemini.HasFiveHour() && !quota.Gemini.HasWeekly() &&
+		len(quota.RawBuckets) == 0 {
+		return EntitlementUnknown
+	}
+	return EntitlementUnsupported
 }
-
-// IsModelSupportedByAccount reports whether quota allows running modelID.
 func IsModelSupportedByAccount(quota *telemetry.AccountQuotaData, modelID, alias, label string) bool {
-	return EvaluateModelEntitlement(quota, modelID, alias, label) != EntitlementUnsupported
+	return EvaluateModelEntitlement(quota, modelID, alias, label) == EntitlementSupported
 }

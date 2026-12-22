@@ -20,9 +20,13 @@ func TestFailoverAndPartialSwitch(t *testing.T) {
 			ov := &manager.AccountOverview{ActiveEmail: "a"}
 			for _, email := range []string{"a", "b", "c", "d"} {
 				ov.Accounts = append(ov.Accounts, manager.AccountDisplayItem{Email: email, HasToken: true, Status: "on"})
-				cache.Update(&telemetry.AccountQuotaData{Email: email, LastUpdated: time.Now(), Gemini: telemetry.ModelQuotaBucket{ModelID: "gemini", FiveHourKnown: true, FiveHourFraction: .8}})
+				cache.Update(&telemetry.AccountQuotaData{Models: []telemetry.ModelQuotaItem{{Name: "gemini-pro", QuotaInfoMissing: true}, {Name: "claude-sonnet", QuotaInfoMissing: true}}, Email: email, LastUpdated: time.Now(), Gemini: telemetry.ModelQuotaBucket{ModelID: "gemini", FiveHourKnown: true, FiveHourFraction: .8, WeeklyKnown: true, WeeklyFraction: .8}})
 			}
 			c := &AutomationController{cache: cache, ctx: ctx, statusChan: make(chan StatusEvent, 20), gate: NewSwitchGate(fmt.Sprintf("switchacc-test-%d", time.Now().UnixNano()))}
+			c.preflightFn = func(_ context.Context, email string) (*telemetry.AccountQuotaData, error) {
+				q, _ := c.cache.Get(email)
+				return q, nil
+			}
 			c.enabled.Store(true)
 			c.clientFinder = func(context.Context) (*connector.Client, error) { return nil, errors.New("offline") }
 			c.overviewFn = func(context.Context) (*manager.AccountOverview, error) { return ov, nil }
@@ -52,8 +56,12 @@ func TestStandbyRetriedByTelemetry(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	c := &AutomationController{ctx: ctx, statusChan: make(chan StatusEvent, 20), cache: telemetry.NewQuotaCache(""), gate: NewSwitchGate(fmt.Sprintf("switchacc-standby-%d", time.Now().UnixNano()))}
+	c.preflightFn = func(_ context.Context, email string) (*telemetry.AccountQuotaData, error) {
+		q, _ := c.cache.Get(email)
+		return q, nil
+	}
 	c.enabled.Store(true)
-	ov := &manager.AccountOverview{ActiveEmail: "a", Accounts: []manager.AccountDisplayItem{{Email: "a", HasToken: true}, {Email: "b", HasToken: true}}}
+	ov := &manager.AccountOverview{ActiveEmail: "a", Accounts: []manager.AccountDisplayItem{{Email: "a", HasToken: true, Status: "on"}, {Email: "b", HasToken: true, Status: "on"}}}
 	c.overviewFn = func(context.Context) (*manager.AccountOverview, error) { return ov, nil }
 	c.clientFinder = func(context.Context) (*connector.Client, error) { return nil, errors.New("offline") }
 	switched := make(chan string, 1)
@@ -65,7 +73,7 @@ func TestStandbyRetriedByTelemetry(t *testing.T) {
 	if c.pendingDecision == nil {
 		t.Fatal("standby request lost")
 	}
-	c.cache.Update(&telemetry.AccountQuotaData{Email: "b", LastUpdated: time.Now(), Gemini: telemetry.ModelQuotaBucket{ModelID: "gemini", WeeklyKnown: true, WeeklyFraction: .6}})
+	c.cache.Update(&telemetry.AccountQuotaData{Models: []telemetry.ModelQuotaItem{{Name: "gemini-pro", QuotaInfoMissing: true}, {Name: "claude-sonnet", QuotaInfoMissing: true}}, Email: "b", LastUpdated: time.Now(), Gemini: telemetry.ModelQuotaBucket{ModelID: "gemini", WeeklyKnown: true, WeeklyFraction: .6, FiveHourKnown: true, FiveHourFraction: .6}})
 	c.OnTelemetryUpdate(nil)
 	select {
 	case email := <-switched:

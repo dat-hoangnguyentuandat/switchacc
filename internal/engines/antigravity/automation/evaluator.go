@@ -2,13 +2,15 @@ package automation
 
 import (
 	"context"
+	"errors"
 	"strings"
+	"time"
 
 	"switchacc/internal/engines/antigravity/telemetry"
 )
 
 func isCandidateEligibleForModel(quota *telemetry.AccountQuotaData, modelID, alias, label string) bool {
-	if quota == nil || quota.TosBlocked || quota.IsForbidden {
+	if quota == nil || isPermanentAuthError(quota) {
 		return false
 	}
 	eval := EvaluateAccountQuotaWithAlias(quota, modelID, alias, label)
@@ -40,22 +42,25 @@ func (c *AutomationController) resolveActiveAccountTier(activeEmail string) stri
 
 // OnTelemetryUpdate evaluates proactive switch triggers whenever fresh telemetry arrives.
 func (c *AutomationController) OnTelemetryUpdate(results []*telemetry.AccountQuotaData) {
-	if c == nil || !c.enabled.Load() || c.IsBusy() {
+	if c == nil || !c.enabled.Load() || c.manualSwitch.Load() {
 		return
 	}
 	_ = results
 	go func() {
 		ctx := c.monitorContext()
+		evaluationCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+		defer cancel()
 		c.mu.Lock()
 		pending := c.pendingDecision
 		c.mu.Unlock()
 		if pending != nil {
-			overview, err := c.accountOverview(ctx)
+			overview, err := c.accountOverview(evaluationCtx)
 			if err != nil || overview == nil {
 				return
 			}
 			if strings.EqualFold(overview.ActiveEmail, pending.ActiveEmail) {
-				c.triggerSwitch(ctx, pending)
+				cancel()
+				c.switchWithRetry(ctx, pending)
 				return
 			}
 			c.mu.Lock()
@@ -64,11 +69,12 @@ func (c *AutomationController) OnTelemetryUpdate(results []*telemetry.AccountQuo
 			}
 			c.mu.Unlock()
 		}
-		decision, err := c.EvaluateProactiveTrigger(ctx)
+		decision, err := c.EvaluateProactiveTrigger(evaluationCtx)
+		cancel()
 		if err != nil || decision == nil || !decision.ShouldSwitch {
 			return
 		}
-		c.triggerSwitch(ctx, decision)
+		c.switchWithRetry(ctx, decision)
 	}()
 }
 
@@ -134,4 +140,28 @@ func (c *AutomationController) EvaluateProactiveTrigger(ctx context.Context) (*S
 		Evaluation:     eval,
 	}
 	return decision, nil
+}
+
+// Retry contention with the switch gate, without retrying a completed mutation.
+func (c *AutomationController) switchWithRetry(ctx context.Context, decision *SwitchDecision) {
+	delay := c.switchRetryDelay
+	if delay <= 0 {
+		delay = 2 * time.Second
+	}
+	for attempt := 1; attempt <= 3; attempt++ {
+		if !c.enabled.Load() || ctx.Err() != nil || c.manualSwitch.Load() {
+			return
+		}
+		err := c.triggerSwitch(ctx, decision)
+		if !errors.Is(err, ErrSwitchGateBusy) || attempt == 3 {
+			return
+		}
+		timer := time.NewTimer(delay)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return
+		case <-timer.C:
+		}
+	}
 }

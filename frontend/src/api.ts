@@ -478,15 +478,15 @@ export const api = {
   // System actions
   openFolder: (target: 'ag' | 'codex' | 'root') =>
     req<{ ok: boolean }>('/api/system/open-folder', { method: 'POST', body: JSON.stringify({ target }) }),
-  openTerminal: (target: 'ag' | 'codex' | 'root', command?: string) =>
+  openTerminal: (target: 'ag' | 'codex' | 'root', command?: string, email?: string) =>
     req<{ ok: boolean; terminal?: string; message?: string }>('/api/system/open-terminal', {
       method: 'POST',
-      body: JSON.stringify({ target, command: command || '' }),
+      body: JSON.stringify({ target, command: command || '', email }),
     }),
-  launchApp: (target: 'ag' | 'codex') =>
+  launchApp: (target: 'ag' | 'codex', email?: string) =>
     req<{ ok: boolean; message?: string }>('/api/system/launch-app', {
       method: 'POST',
-      body: JSON.stringify({ target }),
+      body: JSON.stringify({ target, email }),
     }),
   openUrl: (url: string) =>
     req<{ ok: boolean }>('/api/system/open-url', { method: 'POST', body: JSON.stringify({ url }) }),

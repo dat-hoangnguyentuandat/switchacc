@@ -66,11 +66,12 @@ const (
 type CycleStatus string
 
 const (
-	CycleStatusHealthy  CycleStatus = "healthy"
-	CycleStatusLow      CycleStatus = "low"
-	CycleStatusDepleted CycleStatus = "depleted"
-	CycleStatusDisabled CycleStatus = "disabled"
-	CycleStatusUnknown  CycleStatus = "unknown"
+	CycleStatusHealthy       CycleStatus = "healthy"
+	CycleStatusLow           CycleStatus = "low"
+	CycleStatusDepleted      CycleStatus = "depleted"
+	CycleStatusDisabled      CycleStatus = "disabled"
+	CycleStatusUnknown       CycleStatus = "unknown"
+	CycleStatusNotApplicable CycleStatus = "not_applicable"
 )
 
 // ModelQuotaEvaluation is the detailed quota and entitlement evaluation for an account+model pair.
@@ -147,11 +148,17 @@ func EvaluateCycleTruthTable(fiveHour, weekly CycleStatus) (state QuotaState, sh
 		}
 		return QuotaStateDepleted, true, false, "five_hour_depleted"
 	}
+	if weekly == CycleStatusUnknown || weekly == "" {
+		return QuotaStateUnknown, false, false, "weekly_unknown_hold"
+	}
+	if fiveHour == CycleStatusUnknown || fiveHour == "" {
+		return QuotaStateUnknown, false, false, "five_hour_unknown_hold"
+	}
 	if fiveHour == CycleStatusLow || weekly == CycleStatusLow {
 		return QuotaStateLow, false, true, "cycle_low"
 	}
 	if fiveHour == CycleStatusHealthy || weekly == CycleStatusHealthy {
 		return QuotaStateHealthy, false, true, "cycle_healthy"
 	}
-	return QuotaStateUnknown, false, true, "cycle_unknown"
+	return QuotaStateUnknown, false, false, "no_applicable_window"
 }

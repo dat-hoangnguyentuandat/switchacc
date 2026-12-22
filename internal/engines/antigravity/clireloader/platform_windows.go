@@ -4,8 +4,10 @@ package clireloader
 
 import (
 	"context"
+	"fmt"
 	"os/exec"
 	"strings"
+	"syscall"
 	"time"
 	"unsafe"
 
@@ -122,16 +124,40 @@ func resolveWindowsTerminalBinary() string {
 	return ""
 }
 
-func launchTerminalPlatform(ctx context.Context, spec LaunchSpec) error {
-	if spec.TerminalKind == TerminalWindowsTerminal {
-		if wt := resolveWindowsTerminalBinary(); wt != "" {
-			cmd := exec.CommandContext(ctx, wt, BuildWindowsTerminalArgs(spec)...)
-			return cmd.Start()
-		}
+// terminalCommand survives the short switch context after Start succeeds.
+func terminalCommand(spec LaunchSpec, wt string) (*exec.Cmd, error) {
+	if strings.TrimSpace(spec.BinaryPath) == "" {
+		return nil, fmt.Errorf("CLI binary path is empty")
 	}
-	cmd := exec.CommandContext(ctx, spec.BinaryPath, spec.Args...)
-	if strings.TrimSpace(spec.WorkingDir) != "" {
+	if spec.TerminalKind == TerminalWindowsTerminal && wt != "" {
+		cmd := exec.Command(wt, BuildWindowsTerminalArgs(spec)...)
+		if spec.WorkingDir != "" {
+			cmd.Dir = spec.WorkingDir
+		}
+		return cmd, nil
+	}
+	cmd := exec.Command(spec.BinaryPath, spec.Args...)
+	if spec.WorkingDir != "" {
 		cmd.Dir = spec.WorkingDir
 	}
-	return cmd.Start()
+	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_NEW_CONSOLE}
+	return cmd, nil
+}
+func launchTerminalPlatform(ctx context.Context, spec LaunchSpec) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	wt := ""
+	if spec.TerminalKind == TerminalWindowsTerminal {
+		wt = resolveWindowsTerminalBinary()
+	}
+	cmd, err := terminalCommand(spec, wt)
+	if err != nil {
+		return err
+	}
+	if err = cmd.Start(); err != nil {
+		return err
+	}
+	go func() { _ = cmd.Wait() }()
+	return nil
 }

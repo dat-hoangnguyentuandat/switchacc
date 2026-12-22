@@ -6,7 +6,7 @@ import (
 )
 
 func TestRefreshDecision(t *testing.T) {
-	d := &telemetry.AccountQuotaData{Gemini: telemetry.ModelQuotaBucket{ModelID: "gemini", WeeklyKnown: true, WeeklyFraction: .7}}
+	d := &telemetry.AccountQuotaData{Models: []telemetry.ModelQuotaItem{{Name: "gemini-pro", QuotaInfoMissing: true}, {Name: "claude-sonnet", QuotaInfoMissing: true}}, Gemini: telemetry.ModelQuotaBucket{ModelID: "gemini", WeeklyKnown: true, WeeklyFraction: .7}}
 	check := func(short CycleStatus, switchNow bool) {
 		t.Helper()
 		got := EvaluateAccountQuotaWithAlias(d, "gemini-pro", "", "")

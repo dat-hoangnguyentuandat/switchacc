@@ -147,7 +147,12 @@ func (m *AccountManager) SwitchAccountWithOptions(ctx context.Context, targetEma
 		}
 		relaunchStoppedCLI := func() {
 			if len(cliInstances) > 0 {
-				_, _ = m.cliReloader.Relaunch(mutCtx, cliInstances)
+				_ = m.cliReloader.Sleep(mutCtx, time.Second)
+				if opts.SkipContinuation {
+					_, _ = m.cliReloader.Relaunch(mutCtx, cliInstances)
+				} else {
+					_, _ = m.cliReloader.RelaunchAndContinue(mutCtx, cliInstances, opts.FallbackPrompt)
+				}
 			}
 		}
 
@@ -172,6 +177,7 @@ func (m *AccountManager) SwitchAccountWithOptions(ctx context.Context, targetEma
 			return fmt.Errorf("failed writing live credential for %s: %w", normTarget, werr)
 		}
 
+		result = &SwitchResult{TargetEmail: normTarget, PreviousEmail: prevEmail, CredentialSwitched: true, Duration: time.Since(start)}
 		verifier := m.wincredVerifier
 		if verifier == nil {
 			verifier = wincred.VerifyWrittenSlotConsistency

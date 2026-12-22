@@ -1,6 +1,7 @@
 package automation
 
 import (
+	"math"
 	"sort"
 	"strings"
 
@@ -8,19 +9,32 @@ import (
 	"switchacc/internal/engines/antigravity/telemetry"
 )
 
-func tierPreferenceGroup(tier string) int {
+func tierRank(tier string) int {
 	switch telemetry.NormalizeTier(tier) {
-	case telemetry.TierUltra:
-		return 0
-	case telemetry.TierPro:
+	case telemetry.TierFree:
 		return 1
 	case telemetry.TierBiz:
 		return 2
-	case telemetry.TierFree:
+	case telemetry.TierPro:
 		return 3
-	default:
+	case telemetry.TierUltra:
 		return 4
+	default:
+		return 0
 	}
+}
+func tierPreferenceGroup(tier, activeTier string) int {
+	rank, active := tierRank(tier), tierRank(activeTier)
+	if active == 0 || rank == active {
+		return 0
+	}
+	if rank > active {
+		return rank - active
+	}
+	if rank > 0 {
+		return 10 + active - rank
+	}
+	return 99
 }
 
 // BuildCandidateAccount constructs a CandidateAccount with its quota evaluation for modelID.
@@ -82,7 +96,7 @@ func FilterEligibleCandidatesWithTokens(candidates []CandidateAccount, activeEma
 				continue
 			}
 			coEval := EvaluateAccountQuotaWithAlias(cand.RawQuota, coModel, "", "")
-			if !coEval.IsEligible {
+			if !coEval.IsEligible || coEval.ShouldSwitch {
 				coBlocked = true
 				exclusions = append(exclusions, CandidateExclusion{Email: email, Criterion: 5, Reason: "co_active_model_ineligible"})
 				break
@@ -96,20 +110,45 @@ func FilterEligibleCandidatesWithTokens(candidates []CandidateAccount, activeEma
 	return eligible, exclusions
 }
 
-// SortCandidatesBurnDownWithTier sorts eligible candidates by tier preference, higher remaining quota, and earlier reset time.
-func SortCandidatesBurnDownWithTier(candidates []CandidateAccount) {
+// SortCandidatesBurnDownWithTier preserves the active tier, uses weekly quota
+// in ascending order, then applicable 5h quota in descending order and store order.
+func SortCandidatesBurnDownWithTier(candidates []CandidateAccount, activeTier ...string) {
+	active := ""
+	if len(activeTier) > 0 {
+		active = activeTier[0]
+	}
+	weekly := func(e ModelQuotaEvaluation) float64 {
+		if e.WeeklyDisabled || e.WeeklyStatus == CycleStatusUnknown || e.WeeklyStatus == CycleStatusDisabled || e.WeeklyStatus == CycleStatusNotApplicable {
+			return -1
+		}
+		if e.WeeklyStatus == "" && e.WeeklyFraction == 0 {
+			return -1
+		}
+		return e.WeeklyFraction
+	}
+	shortApplicable := func(e ModelQuotaEvaluation) bool {
+		return !e.FiveHourDisabled && (e.FiveHourStatus == CycleStatusHealthy || e.FiveHourStatus == CycleStatusLow || e.FiveHourStatus == CycleStatusDepleted)
+	}
 	sort.SliceStable(candidates, func(i, j int) bool {
 		a, b := candidates[i], candidates[j]
-		ta, tb := tierPreferenceGroup(a.Tier), tierPreferenceGroup(b.Tier)
-		if ta != tb {
-			return ta < tb
+		ga, gb := tierPreferenceGroup(a.Tier, active), tierPreferenceGroup(b.Tier, active)
+		if ga != gb {
+			return ga < gb
 		}
-		if a.Evaluation.FiveHourFraction != b.Evaluation.FiveHourFraction {
+		wa, wb := weekly(a.Evaluation), weekly(b.Evaluation)
+		if (wa >= 0) != (wb >= 0) {
+			return wa >= 0
+		}
+		if wa >= 0 && math.Abs(wa-wb) > 0.0001 {
+			return wa < wb
+		}
+		sa, sb := shortApplicable(a.Evaluation), shortApplicable(b.Evaluation)
+		if sa != sb {
+			return sa
+		}
+		if sa && math.Abs(a.Evaluation.FiveHourFraction-b.Evaluation.FiveHourFraction) > 0.0001 {
 			return a.Evaluation.FiveHourFraction > b.Evaluation.FiveHourFraction
 		}
-		if a.Evaluation.WeeklyFraction != b.Evaluation.WeeklyFraction {
-			return a.Evaluation.WeeklyFraction > b.Evaluation.WeeklyFraction
-		}
-		return a.Email < b.Email
+		return a.Index < b.Index
 	})
 }

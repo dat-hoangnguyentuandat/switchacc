@@ -9,7 +9,8 @@ import (
 )
 
 const (
-	lowQuotaThreshold = 0.20
+	lowQuotaThreshold      = 0.20
+	depletedQuotaThreshold = 0.02
 )
 
 var dynamicExtensionStopwords = map[string]struct{}{
@@ -22,7 +23,7 @@ func ClassifyQuotaState(fraction float64, disabled bool) QuotaState {
 		return QuotaStateDisabled
 	}
 	switch {
-	case fraction <= 0:
+	case fraction <= depletedQuotaThreshold:
 		return QuotaStateDepleted
 	case fraction < lowQuotaThreshold:
 		return QuotaStateLow
@@ -37,11 +38,11 @@ func fractionToCycleStatus(fraction float64, disabled bool, known bool) CycleSta
 	if disabled {
 		return CycleStatusDisabled
 	}
-	if !known {
+	if !known || fraction < 0 {
 		return CycleStatusUnknown
 	}
 	switch {
-	case fraction <= 0:
+	case fraction <= depletedQuotaThreshold:
 		return CycleStatusDepleted
 	case fraction < lowQuotaThreshold:
 		return CycleStatusLow
@@ -115,6 +116,9 @@ func findExactActiveModelQuotaItem(quota *telemetry.AccountQuotaData, modelID, a
 		return telemetry.ModelQuotaItem{}, false
 	}
 	for _, item := range quota.Models {
+		if telemetry.IsSummaryBucketName(item.Name) {
+			continue
+		}
 		if matchesModelItem(item, modelID, alias, label) {
 			return item, true
 		}
@@ -171,6 +175,12 @@ func EvaluateAccountQuotaWithAlias(quota *telemetry.AccountQuotaData, modelID, a
 		return eval
 	}
 	eval.Entitlement = EvaluateModelEntitlement(quota, modelID, alias, label)
+	if eval.Entitlement == EntitlementUnknown {
+		eval.State = QuotaStateUnknown
+		eval.FiveHourStatus, eval.WeeklyStatus = CycleStatusUnknown, CycleStatusUnknown
+		eval.ReasonCode = "entitlement_unknown"
+		return eval
+	}
 	if eval.Entitlement == EntitlementUnsupported {
 		eval.State = QuotaStateDisabled
 		eval.ShouldSwitch = true
@@ -182,6 +192,7 @@ func EvaluateAccountQuotaWithAlias(quota *telemetry.AccountQuotaData, modelID, a
 
 	var bucket telemetry.ModelQuotaBucket
 	var hasBucket bool
+	fromModelItem := false
 	switch eval.Category {
 	case QuotaCategoryClaude:
 		bucket = quota.Claude
@@ -201,6 +212,7 @@ func EvaluateAccountQuotaWithAlias(quota *telemetry.AccountQuotaData, modelID, a
 
 	if item, ok := findExactActiveModelQuotaItem(quota, modelID, alias, label); ok && !hasBucket && !item.QuotaInfoMissing {
 		frac := item.EffectiveFraction()
+		fromModelItem = true
 		bucket = telemetry.ModelQuotaBucket{
 			ModelID:           item.Name,
 			RemainingFraction: frac,
@@ -217,21 +229,24 @@ func EvaluateAccountQuotaWithAlias(quota *telemetry.AccountQuotaData, modelID, a
 		eval.State = QuotaStateUnknown
 		eval.FiveHourStatus = CycleStatusUnknown
 		eval.WeeklyStatus = CycleStatusUnknown
-		eval.IsEligible = !quota.TosBlocked && !quota.IsForbidden
+		eval.IsEligible = false
 		eval.ReasonCode = "no_matching_bucket"
 		return eval
 	}
 
 	fhFrac := bucket.FiveHourFraction
 	knownShort := bucket.HasFiveHour()
-	if !knownShort && !bucket.HasWeekly() && eval.Category == QuotaCategoryExtension {
-		knownShort = true
-		fhFrac = bucket.RemainingFraction
+	knownWeekly := bucket.HasWeekly()
+	if eval.Category == QuotaCategoryExtension && !knownWeekly {
+		knownWeekly = true
+	}
+	if telemetry.NormalizeTier(quota.Tier) == telemetry.TierFree || eval.Category == QuotaCategoryExtension {
+		knownShort = false
 	}
 	wkFrac := effectiveExtensionWeeklyFraction(bucket)
 
 	eval.FiveHourFraction = fhFrac
-	eval.FiveHourDisabled = bucket.FiveHourDisabled || bucket.Disabled
+	eval.FiveHourDisabled = knownShort && (bucket.FiveHourDisabled || bucket.Disabled)
 	eval.FiveHourReset = bucket.FiveHourReset
 	eval.WeeklyFraction = wkFrac
 	eval.WeeklyDisabled = bucket.WeeklyDisabled || bucket.Disabled
@@ -239,12 +254,21 @@ func EvaluateAccountQuotaWithAlias(quota *telemetry.AccountQuotaData, modelID, a
 	eval.CanonicalReset = bucket.ResetTime
 
 	eval.FiveHourStatus = fractionToCycleStatus(fhFrac, eval.FiveHourDisabled, knownShort)
-	eval.WeeklyStatus = fractionToCycleStatus(wkFrac, eval.WeeklyDisabled, bucket.HasWeekly())
+	eval.WeeklyStatus = fractionToCycleStatus(wkFrac, eval.WeeklyDisabled, knownWeekly)
+	if telemetry.NormalizeTier(quota.Tier) == telemetry.TierFree || eval.Category == QuotaCategoryExtension || fromModelItem {
+		eval.FiveHourStatus = CycleStatusNotApplicable
+	}
 
 	state, shouldSwitch, eligible, reasonCode := EvaluateCycleTruthTable(eval.FiveHourStatus, eval.WeeklyStatus)
 	eval.State = state
 	eval.ShouldSwitch = shouldSwitch
 	eval.IsEligible = eligible
 	eval.ReasonCode = reasonCode
+	if !eval.ShouldSwitch && telemetry.NormalizeTier(quota.Tier) != telemetry.TierFree {
+		if item, ok := findExactActiveModelQuotaItem(quota, modelID, alias, label); ok && !item.QuotaInfoMissing &&
+			(item.RemainingFraction != nil || item.Percentage > 0 || item.IsQuotaExhausted || item.Proto3ZeroInferred) && item.EffectiveFraction() <= depletedQuotaThreshold {
+			eval.State, eval.ShouldSwitch, eval.IsEligible, eval.ReasonCode = QuotaStateDepleted, true, false, "model_item_depleted"
+		}
+	}
 	return eval
 }

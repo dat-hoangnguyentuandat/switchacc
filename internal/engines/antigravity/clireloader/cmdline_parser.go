@@ -16,7 +16,7 @@ var valueTakingFlags = map[string]struct{}{
 	"--mode": {}, "--effort": {},
 	"--agent": {}, "--config": {},
 	"--profile": {}, "--sandbox": {},
-	"--prompt": {}, "-p": {},
+	"--prompt": {}, "-p": {}, "-i": {},
 	"--conversation": {}, "-c": {},
 }
 
@@ -28,7 +28,7 @@ var booleanFlags = map[string]struct{}{
 
 var dropOnRelaunchFlags = map[string]struct{}{
 	"--continue": {}, "--conversation": {}, "-c": {},
-	"--prompt": {}, "-p": {},
+	"--prompt": {}, "-p": {}, "-i": {},
 }
 
 func stripExecutablePrefix(cmdLine string) string {
@@ -137,13 +137,13 @@ func parseCLITokens(tokens []parsedArg) (convID string, hasContinue bool, preser
 			convID = strings.TrimSpace(strings.TrimPrefix(tok, "--conversation="))
 			continue
 		}
-		if tok == "--prompt" || tok == "-p" {
+		if tok == "--prompt" || tok == "-p" || tok == "-i" {
 			if i+1 < len(tokens) {
 				i++
 			}
 			continue
 		}
-		if strings.HasPrefix(tok, "--prompt=") {
+		if strings.HasPrefix(tok, "--prompt=") || strings.HasPrefix(tok, "-i=") {
 			continue
 		}
 		if _, drop := dropOnRelaunchFlags[tok]; drop {

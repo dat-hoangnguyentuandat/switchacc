@@ -385,18 +385,28 @@ export function AntigravityPage({
     }
   };
 
-  const handleQuickLaunchCLI = async (acc: AGAccountDTO) => {
+  const handleQuickLaunchCLI = async (acc: AntigravityAccountDTO) => {
     setBusyEmail(acc.email);
     try {
-      if (!acc.isCurrent) {
-        await api.agSwitch(acc.email);
-        await onReload();
-      }
-      const res = await api.openTerminal('ag');
+      const res = await api.openTerminal('ag', undefined, acc.email);
       onToast(res.message || tr('Đã mở Antigravity CLI', 'Opened Antigravity CLI', '已打开 Antigravity CLI'));
     } catch (e: any) {
-      onToast(`${tr('Không thể mở CLI', 'Could not launch CLI', '无法启动 CLI')}: ${e?.message || e}`);
+      onToast(tr('Không thể mở CLI', 'Could not launch CLI', '无法启动 CLI') + ': ' + (e?.message || e));
     } finally {
+      try { await onReload(); } catch { /* The next refresh can update the account list. */ }
+      setBusyEmail(null);
+    }
+  };
+
+  const handleLaunchDesktop = async (acc: AntigravityAccountDTO) => {
+    setBusyEmail(acc.email);
+    try {
+      const res = await api.launchApp('ag', acc.email);
+      onToast(res.message || tr('Đã mở Antigravity', 'Opened Antigravity', '已打开 Antigravity'));
+    } catch (e: any) {
+      onToast(tr('Không thể mở ứng dụng', 'Could not launch app', '无法启动应用') + ': ' + (e?.message || e));
+    } finally {
+      try { await onReload(); } catch { /* The next refresh can update the account list. */ }
       setBusyEmail(null);
     }
   };
@@ -1352,15 +1362,7 @@ export function AntigravityPage({
                     <button
                       type="button"
                       className={`card-action-btn${!acc.isCurrent ? ' success' : ''}`}
-                      onClick={() => {
-                        if (acc.isCurrent) {
-                          void api.launchApp('ag').then((res) =>
-                            onToast(res.message || tr('Đã khởi chạy Antigravity', 'Launched Antigravity', '已启动 Antigravity')),
-                          );
-                        } else {
-                          void handleSwitch(acc.email);
-                        }
-                      }}
+                      onClick={() => void handleLaunchDesktop(acc)}
                       disabled={isBusy}
                       title={
                         acc.isCurrent
