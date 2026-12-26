@@ -372,7 +372,8 @@ func (b *Backend) initEngines() {
 			_ = cache.LoadFromDisk(st)
 			_ = cache.PruneDailyLogs(7)
 		}
-		qClient := cxtel.NewQuotaClient(st)
+		qClient := cxtel.NewQuotaClientWithOptions("", nil, st, nil, nil)
+		qClient.SetActiveAuthPath(activeAuthPath)
 		pool := cxtel.NewTelemetryPool(qClient, cache, st, 250*time.Millisecond)
 		resetSvc := cxtel.NewResetService(qClient, st, cache, filepath.Join(storage.ResolveLogsDir(), "codex_reset_operations"))
 
@@ -1469,8 +1470,11 @@ waitLoop:
 			if email == "" {
 				email = strings.TrimSpace(res.AccountID)
 			}
+			if b.cxCache != nil {
+				b.cxCache.Delete(email)
+			}
 			if b.cxCoord != nil {
-				b.cxCoord.RequestBatch(cxtel.RefreshSourceManual)
+				b.cxCoord.RequestSingle(email)
 			}
 			b.setOAuthStatus("codex", "success", email, fmt.Sprintf("Xác thực thành công! Đã thêm tài khoản %s.", email), authURL)
 			b.appendAppLog("INFO", "Codex OAuth thành công: "+email)
@@ -1504,8 +1508,11 @@ waitLoop:
 			if email == "" {
 				email = strings.TrimSpace(res.AccountID)
 			}
+			if b.cxCache != nil {
+				b.cxCache.Delete(email)
+			}
 			if b.cxCoord != nil {
-				b.cxCoord.RequestBatch(cxtel.RefreshSourceManual)
+				b.cxCoord.RequestSingle(email)
 			}
 			b.setOAuthStatus("codex", "success", email, fmt.Sprintf("Xác thực thành công! Đã thêm tài khoản %s.", email), capturedURL)
 			b.appendAppLog("INFO", "Codex OAuth thành công: "+email)

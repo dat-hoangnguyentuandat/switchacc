@@ -163,3 +163,24 @@ func ExtractEmailFromJWT(token string) (string, error) {
 	}
 	return email, nil
 }
+
+// NewerCredential compares metadata only after callers validate the identity.
+func NewerCredential(candidate, current []byte) bool {
+	var a, b CodexAuthJson
+	if json.Unmarshal(candidate, &a) != nil || json.Unmarshal(current, &b) != nil {
+		return false
+	}
+	ac, ae := ParseJWTClaims(a.Tokens.AccessToken)
+	bc, be := ParseJWTClaims(b.Tokens.AccessToken)
+	if ae == nil && be == nil {
+		if ac.Iat != bc.Iat {
+			return ac.Iat > bc.Iat
+		}
+		if ac.Exp != bc.Exp {
+			return ac.Exp > bc.Exp
+		}
+	}
+	at, ae := time.Parse(time.RFC3339Nano, a.LastRefresh)
+	bt, be := time.Parse(time.RFC3339Nano, b.LastRefresh)
+	return ae == nil && be == nil && at.After(bt)
+}

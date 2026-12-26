@@ -40,20 +40,21 @@ func (wallClock) AfterFunc(d time.Duration, f func()) RefreshTimer {
 }
 
 type RefreshCoordinator struct {
-	mu       sync.Mutex
-	executor RefreshExecutor
-	opts     CoordinatorOptions
-	ctx      context.Context
-	cancel   context.CancelFunc
-	started  bool
-	stopped  bool
-	busy     bool
-	singles  map[string]bool
-	id       uint64
-	epoch    uint64
-	timer    RefreshTimer
-	cooldown time.Time
-	wg       sync.WaitGroup
+	pendingSingles map[string]bool
+	mu             sync.Mutex
+	executor       RefreshExecutor
+	opts           CoordinatorOptions
+	ctx            context.Context
+	cancel         context.CancelFunc
+	started        bool
+	stopped        bool
+	busy           bool
+	singles        map[string]bool
+	id             uint64
+	epoch          uint64
+	timer          RefreshTimer
+	cooldown       time.Time
+	wg             sync.WaitGroup
 }
 
 func NewRefreshCoordinator(executor RefreshExecutor, opts CoordinatorOptions) *RefreshCoordinator {
@@ -139,8 +140,12 @@ func (c *RefreshCoordinator) request(source RefreshSource, email string, expecte
 
 	if source == RefreshSourceManualSingle {
 		if c.busy || c.singles[email] {
+			if c.pendingSingles == nil {
+				c.pendingSingles = make(map[string]bool)
+			}
+			c.pendingSingles[email] = true
 			c.mu.Unlock()
-			return RefreshReceipt{Accepted: false, Reason: "busy"}
+			return RefreshReceipt{Accepted: true, Reason: "queued"}
 		}
 		c.singles[email] = true
 	} else {
@@ -179,10 +184,19 @@ func (c *RefreshCoordinator) request(source RefreshSource, email string, expecte
 		}
 
 		c.mu.Lock()
+		var readySingles []string
 		if req.Source == RefreshSourceManualSingle {
 			delete(c.singles, req.Email)
 		} else {
 			c.busy = false
+		}
+		if !c.busy {
+			for email := range c.pendingSingles {
+				if !c.singles[email] {
+					readySingles = append(readySingles, email)
+					delete(c.pendingSingles, email)
+				}
+			}
 		}
 		if res.CooldownUntil.After(c.cooldown) {
 			c.cooldown = res.CooldownUntil
@@ -202,6 +216,9 @@ func (c *RefreshCoordinator) request(source RefreshSource, email string, expecte
 
 		if c.opts.OnComplete != nil {
 			c.opts.OnComplete(res)
+		}
+		for _, email := range readySingles {
+			c.RequestSingle(email)
 		}
 	}()
 

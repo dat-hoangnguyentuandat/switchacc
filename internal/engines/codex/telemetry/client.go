@@ -15,6 +15,7 @@ import (
 	"switchacc/internal/engines/codex/connector"
 	"switchacc/internal/engines/codex/model"
 	"switchacc/internal/engines/codex/store"
+	"switchacc/internal/platform/credentialio"
 )
 
 const (
@@ -33,11 +34,12 @@ type AccountQuotaClient interface {
 }
 
 type quotaClient struct {
-	endpoint   string
-	httpClient *http.Client
-	store      store.AccountStore
-	refresher  connector.TokenRefresher
-	nowFunc    func() time.Time
+	activeAuthPath string
+	endpoint       string
+	httpClient     *http.Client
+	store          store.AccountStore
+	refresher      connector.TokenRefresher
+	nowFunc        func() time.Time
 }
 
 func NewQuotaClient(st store.AccountStore) AccountQuotaClient {
@@ -90,6 +92,22 @@ func (c *quotaClient) FetchQuota(ctx context.Context, email string) (*CodexQuota
 		return nil, &QuotaError{Code: "account_disabled"}
 	}
 
+	// Only import a newer live session for this same stored identity.
+	if c.activeAuthPath != "" {
+		if raw, readErr := credentialio.Read(c.activeAuthPath); readErr == nil {
+			liveEmail, liveID, valErr := model.ValidateAuth(raw)
+			_, storedID, storedErr := model.ValidateAuth(acc.AuthData)
+			if valErr == nil && storedErr == nil && strings.EqualFold(liveEmail, norm) && liveID == storedID && model.NewerCredential(raw, acc.AuthData) {
+				if mergeErr := c.store.MergeActiveCredential(norm, &model.CodexAccountEnvelope{Email: norm, AuthData: raw}); mergeErr != nil && !errors.Is(mergeErr, store.ErrCASConflict) {
+					return nil, &QuotaError{Code: "credential_sync_failed"}
+				}
+				acc, err = c.store.GetAccount(norm)
+				if err != nil {
+					return nil, &QuotaError{Code: "account_unavailable"}
+				}
+			}
+		}
+	}
 	tokens, err := acc.GetTokens()
 	if err != nil || !tokens.IsValid() {
 		return nil, &QuotaError{Code: "auth_required"}
@@ -321,3 +339,6 @@ func parseRetryAfter(hdr string, now time.Time) time.Time {
 	}
 	return now.Add(60 * time.Second)
 }
+
+// SetActiveAuthPath configures a local session source before polling begins.
+func (c *quotaClient) SetActiveAuthPath(path string) { c.activeAuthPath = strings.TrimSpace(path) }

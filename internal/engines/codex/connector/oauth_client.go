@@ -598,11 +598,14 @@ func (c *oauthClient) ReadAccount(ctx context.Context) (string, string, error) {
 	if err != nil {
 		return "", "", fmt.Errorf("read account rpc: %w", err)
 	}
+	return parseAccountRead(resp.Result)
+}
+func parseAccountRead(raw json.RawMessage) (string, string, error) {
 	var res accountReadResult
-	if err := json.Unmarshal(resp.Result, &res); err != nil {
+	if err := json.Unmarshal(raw, &res); err != nil {
 		return "", "", fmt.Errorf("decode account read result: %w", err)
 	}
-	if res.Account == nil || res.RequiresOpenaiAuth {
+	if res.Account == nil || res.Account.Type != "chatgpt" {
 		return "", "", errors.New("unsupported or unauthenticated account")
 	}
 	email := ""

@@ -419,6 +419,16 @@ func (s *accountStore) MergeActiveCredential(email string, active *model.CodexAc
 		}
 		return err
 	}
+	_, oldID, err := model.ValidateAuth(existing.AuthData)
+	if err == nil {
+		activeEmail, newID, valErr := model.ValidateAuth(active.AuthData)
+		if valErr != nil || !strings.EqualFold(activeEmail, email) || newID != oldID {
+			return ErrIdentityConflict
+		}
+		if !model.NewerCredential(active.AuthData, existing.AuthData) {
+			return nil
+		}
+	}
 	merged := active.Clone()
 	merged.Status = existing.Status
 	merged.CreatedAt = existing.CreatedAt

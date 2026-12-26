@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"switchacc/internal/engines/codex/model"
 	"switchacc/internal/engines/codex/store"
 )
 
@@ -226,6 +227,7 @@ func (p *TelemetryPool) publishAccountResultLocked(res *RefreshResult, ar Accoun
 
 func (p *TelemetryPool) fetchSingleAccount(ctx context.Context, email string) (AccountResult, time.Time) {
 	var epoch uint64
+	initialGeneration := ""
 	if p.cache != nil {
 		if p.cache.IsResetBusy(email) {
 			return AccountResult{Email: email, Outcome: "skipped", Reason: "reset_busy"}, time.Time{}
@@ -237,6 +239,10 @@ func (p *TelemetryPool) fetchSingleAccount(ctx context.Context, email string) (A
 		if err != nil {
 			return AccountResult{Email: email, Outcome: "skipped", Reason: "account_unavailable"}, time.Time{}
 		}
+		initialGeneration = acc.Generation
+		if initialGeneration == "" {
+			initialGeneration = model.CredentialGeneration(acc.AuthData)
+		}
 		if strings.EqualFold(acc.Status, "off") {
 			return AccountResult{Email: email, Outcome: "skipped", Reason: "off"}, time.Time{}
 		}
@@ -246,6 +252,23 @@ func (p *TelemetryPool) fetchSingleAccount(ctx context.Context, email string) (A
 	defer cancel()
 
 	data, err := p.client.FetchQuota(callCtx, email)
+	if p.store != nil {
+		current, getErr := p.store.GetAccount(email)
+		if getErr != nil {
+			return AccountResult{Email: email, Outcome: "skipped", Reason: "account_unavailable"}, time.Time{}
+		}
+		generation := current.Generation
+		if generation == "" {
+			generation = model.CredentialGeneration(current.AuthData)
+		}
+		expected := initialGeneration
+		if data != nil && data.Generation != "" {
+			expected = data.Generation
+		}
+		if generation != expected {
+			return AccountResult{Email: email, Outcome: "skipped", Reason: "credential_changed"}, time.Time{}
+		}
+	}
 	if err != nil {
 		if errors.Is(err, context.Canceled) {
 			return AccountResult{Email: email, Outcome: "canceled", Reason: "canceled"}, time.Time{}
